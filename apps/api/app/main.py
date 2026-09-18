@@ -1,0 +1,40 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.health import router as health_router
+from app.core.config import Settings, get_settings
+from app.core.request_id import RequestIdMiddleware
+from app.db.database import DatabaseHealthcheck, SqlAlchemyDatabase
+
+
+def create_app(
+    settings: Settings | None = None,
+    database: DatabaseHealthcheck | None = None,
+) -> FastAPI:
+    app_settings = settings or get_settings()
+    app_database = database or SqlAlchemyDatabase(app_settings.database_url)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.database = app_database
+        try:
+            yield
+        finally:
+            await app_database.dispose()
+
+    app = FastAPI(title="Medical Evidence Retrieval API", lifespan=lifespan)
+    app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=app_settings.api_cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-Request-ID"],
+    )
+    app.include_router(health_router, prefix="/api")
+    return app
+
+
+app = create_app()

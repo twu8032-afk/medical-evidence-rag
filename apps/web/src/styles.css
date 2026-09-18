@@ -1,0 +1,85 @@
+:root {
+  color: #20262e;
+  background: #f6f7f4;
+  font-family: Inter, "Microsoft YaHei", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 32px;
+}
+
+section {
+  width: min(100%, 640px);
+}
+
+.eyebrow {
+  color: #0f766e;
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.summary {
+  color: #52606d;
+  margin: 16px 0 28px;
+}
+
+.health {
+  border-top: 1px solid #c8d3d0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0;
+}
+
+.health div {
+  border-bottom: 1px solid #c8d3d0;
+  padding: 16px 12px 16px 0;
+}
+
+dt {
+  color: #52606d;
+  font-size: 13px;
+}
+
+dd {
+  font-weight: 700;
+  margin: 4px 0 0;
+}
+
+.error {
+  color: #b42318;
+}
+
+.loading {
+  color: #52606d;
+}
+
+@media (max-width: 540px) {
+  .shell {
+    align-items: start;
+    padding: 48px 24px;
+  }
+
+  .health {
+    grid-template-columns: 1fr;
+  }
+}
