@@ -2,6 +2,17 @@
 
 MVP-0 runtime scaffold for a traceable medicine leaflet and clinical guideline evidence retrieval assistant. This stage provides the Vue client, FastAPI health endpoint, PostgreSQL with pgvector, and automated smoke checks. It does not yet import source documents or generate medical answers.
 
+## MVP-0 Demo
+
+The client is a document verification workbench for healthcare professionals. It uses clearly labelled fictional material to demonstrate four controlled result states:
+
+- A contraindication check with a stable citation, document version, effective date, section, page number, and expandable source context.
+- Source-version differences displayed side by side without merging them into a medical recommendation.
+- An insufficient-evidence response that does not claim the information is medically absent.
+- An out-of-scope response for individualized dosing or treatment decisions.
+
+The client uses a local mock evidence adapter in this stage. Its `AnswerResponse`, `Citation`, and filter contracts are intended to be retained when the real evidence and answer APIs are implemented.
+
 ## Run with Docker Compose
 
 1. Copy `.env.example` to `.env` and replace the local database password if needed.
