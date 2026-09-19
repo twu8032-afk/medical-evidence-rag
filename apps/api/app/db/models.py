@@ -1,0 +1,201 @@
+"""Persistent entities for traceable medical evidence.
+
+Document versions and evidence chunks are append-only records. New source
+material creates a new version instead of replacing a previously published
+record, preserving every citation's route back to its original evidence.
+"""
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class DocumentType(StrEnum):
+    DRUG_LABEL = "drug_label"
+    CLINICAL_GUIDELINE = "clinical_guideline"
+    REGULATORY_NOTICE = "regulatory_notice"
+
+
+class DocumentVersionStatus(StrEnum):
+    REGISTERED = "registered"
+    VALIDATED = "validated"
+    PARSED = "parsed"
+    INDEXING = "indexing"
+    PUBLISHED = "published"
+    FAILED = "failed"
+
+
+class IngestionStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class IndexStatus(StrEnum):
+    BUILDING = "building"
+    PUBLISHED = "published"
+    FAILED = "failed"
+
+
+class AnswerStatus(StrEnum):
+    ANSWERED = "answered"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    CONFLICTING_SOURCES = "conflicting_sources"
+    OUT_OF_SCOPE = "out_of_scope"
+
+
+class SourceDocument(Base):
+    __tablename__ = "source_documents"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    title: Mapped[str] = mapped_column(String(500))
+    organization: Mapped[str] = mapped_column(String(300))
+    document_type: Mapped[DocumentType] = mapped_column(Enum(DocumentType, name="document_type"))
+    source_url: Mapped[str] = mapped_column(String(2000))
+    license_notice: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    versions: Mapped[list["DocumentVersion"]] = relationship(back_populates="source_document")
+
+
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("source_document_id", "file_sha256", name="uq_document_version_source_hash"),
+        UniqueConstraint("source_document_id", "version_label", "effective_date", name="uq_document_version_identity"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    source_document_id: Mapped[UUID] = mapped_column(ForeignKey("source_documents.id", ondelete="RESTRICT"))
+    version_label: Mapped[str] = mapped_column(String(100))
+    effective_date: Mapped[date] = mapped_column(Date)
+    publication_date: Mapped[date | None] = mapped_column(Date)
+    language: Mapped[str] = mapped_column(String(20), default="zh-CN")
+    file_sha256: Mapped[str] = mapped_column(String(64))
+    source_file_uri: Mapped[str] = mapped_column(String(2000))
+    parser_version: Mapped[str] = mapped_column(String(100))
+    status: Mapped[DocumentVersionStatus] = mapped_column(
+        Enum(DocumentVersionStatus, name="document_version_status"), default=DocumentVersionStatus.REGISTERED
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    source_document: Mapped[SourceDocument] = relationship(back_populates="versions")
+    sections: Mapped[list["Section"]] = relationship(back_populates="document_version")
+    chunks: Mapped[list["Chunk"]] = relationship(back_populates="document_version")
+
+
+class Section(Base):
+    __tablename__ = "sections"
+    __table_args__ = (
+        UniqueConstraint("document_version_id", "id", name="uq_section_version_id"),
+        UniqueConstraint("document_version_id", "ordinal", name="uq_section_version_ordinal"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    document_version_id: Mapped[UUID] = mapped_column(ForeignKey("document_versions.id", ondelete="RESTRICT"))
+    parent_section_id: Mapped[UUID | None] = mapped_column(ForeignKey("sections.id", ondelete="RESTRICT"))
+    ordinal: Mapped[int] = mapped_column(Integer)
+    heading: Mapped[str] = mapped_column(String(500))
+    section_path: Mapped[list[str]] = mapped_column(ARRAY(String(500)))
+    page_start: Mapped[int | None] = mapped_column(Integer)
+    page_end: Mapped[int | None] = mapped_column(Integer)
+    content_type: Mapped[str] = mapped_column(String(20), default="text")
+    text: Mapped[str] = mapped_column(Text)
+
+    document_version: Mapped[DocumentVersion] = relationship(back_populates="sections")
+    chunks: Mapped[list["Chunk"]] = relationship(
+        back_populates="section", viewonly=True, overlaps="chunks,document_version"
+    )
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_version_id", "section_id"],
+            ["sections.document_version_id", "sections.id"],
+            name="fk_chunk_section_same_version",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("citation_id", name="uq_chunk_citation_id"),
+        UniqueConstraint("document_version_id", "ordinal", name="uq_chunk_version_ordinal"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    citation_id: Mapped[str] = mapped_column(String(160))
+    document_version_id: Mapped[UUID] = mapped_column(ForeignKey("document_versions.id", ondelete="RESTRICT"))
+    section_id: Mapped[UUID] = mapped_column()
+    ordinal: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    token_count: Mapped[int] = mapped_column(Integer)
+    char_start: Mapped[int | None] = mapped_column(Integer)
+    char_end: Mapped[int | None] = mapped_column(Integer)
+    page_start: Mapped[int | None] = mapped_column(Integer)
+    page_end: Mapped[int | None] = mapped_column(Integer)
+    source_locator: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+    document_version: Mapped[DocumentVersion] = relationship(back_populates="chunks")
+    section: Mapped[Section] = relationship(back_populates="chunks", overlaps="chunks,document_version")
+
+
+class IndexVersion(Base):
+    __tablename__ = "index_versions"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    label: Mapped[str] = mapped_column(String(100), unique=True)
+    status: Mapped[IndexStatus] = mapped_column(Enum(IndexStatus, name="index_status"), default=IndexStatus.BUILDING)
+    chunking_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    embedding_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class IngestionJob(Base):
+    __tablename__ = "ingestion_jobs"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    document_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("document_versions.id", ondelete="RESTRICT"))
+    index_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"))
+    status: Mapped[IngestionStatus] = mapped_column(Enum(IngestionStatus, name="ingestion_status"), default=IngestionStatus.PENDING)
+    input_manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EvaluationCase(Base):
+    __tablename__ = "evaluation_cases"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    question: Mapped[str] = mapped_column(Text, unique=True)
+    expected_status: Mapped[AnswerStatus] = mapped_column(Enum(AnswerStatus, name="answer_status"))
+    expected_answer: Mapped[str | None] = mapped_column(Text)
+    acceptable_citation_ids: Mapped[list[str]] = mapped_column(ARRAY(String(160)))
+    annotation_version: Mapped[str] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class QueryAudit(Base):
+    __tablename__ = "query_audits"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    request_id: Mapped[str] = mapped_column(String(100), unique=True)
+    query: Mapped[str] = mapped_column(Text)
+    answer_status: Mapped[AnswerStatus] = mapped_column(Enum(AnswerStatus, name="query_answer_status"))
+    index_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"))
+    retrieval_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    model_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    cost_microunits: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

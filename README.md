@@ -2,6 +2,20 @@
 
 MVP-0 runtime scaffold for a traceable medicine leaflet and clinical guideline evidence retrieval assistant. This stage provides the Vue client, FastAPI health endpoint, PostgreSQL with pgvector, and automated smoke checks. It does not yet import source documents or generate medical answers.
 
+## Traceable Evidence Schema
+
+The database now reserves an auditable evidence chain:
+
+```text
+SourceDocument -> DocumentVersion -> Section -> Chunk -> citation_id
+```
+
+`source_documents` represents the stable source identity. Each newly obtained source file is a separate append-only `document_versions` record; historical versions are never silently replaced. `sections` preserve the document structure, and immutable `chunks` carry globally unique `citation_id` values for retrieval and audit. A database composite foreign key prevents a chunk from being attached to a section from another document version.
+
+`index_versions`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` are also present for future ingestion, index publication, evaluation, and query traceability. This stage defines the storage contract only; it does not add document-import or search endpoints.
+
+Deterministic, fictional Markdown source fixtures live in `apps/api/fixtures/alpanin/`. They deliberately include two historical versions so future import and retrieval tests can exercise version differences without using medical source material.
+
 ## MVP-0 Demo
 
 The client is a document verification workbench for healthcare professionals. It uses clearly labelled fictional material to demonstrate four controlled result states:
@@ -49,6 +63,16 @@ Or, from the repository root:
 
 ```powershell
 uv run --project apps/api alembic --config apps/api/alembic.ini upgrade head
+```
+
+## Database Test Harness
+
+Integration tests use only the dedicated `medical_rag_test` database. Set `TEST_DATABASE_URL` in `.env` (the default is included in `.env.example`) and ensure its database name remains exactly `medical_rag_test`. The harness refuses any other database name, creates the test database when needed, applies Alembic migrations, and resets the `public` schema before the test session. It must never point at the development `medical_rag` database.
+
+Run the data-model tests from the repository root:
+
+```powershell
+uv run --project apps/api --extra dev pytest apps/api/tests/test_database_harness.py apps/api/tests/test_traceable_data_model.py -q
 ```
 
 ## Verification
