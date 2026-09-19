@@ -5,6 +5,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY alembic.ini ./
 COPY app ./app
+COPY fixtures ./fixtures
 
 RUN pip install --no-cache-dir .
 

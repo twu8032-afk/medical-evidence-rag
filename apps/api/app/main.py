@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.documents import router as documents_router
 from app.api.health import router as health_router
 from app.core.config import Settings, get_settings
 from app.core.request_id import RequestIdMiddleware
@@ -35,6 +36,7 @@ def create_app(
     )
     app.include_router(health_router)
     app.include_router(health_router, prefix="/api", include_in_schema=False)
+    app.include_router(documents_router, prefix="/api")
     return app
 
 

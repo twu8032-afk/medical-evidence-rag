@@ -16,6 +16,29 @@ SourceDocument -> DocumentVersion -> Section -> Chunk -> citation_id
 
 Deterministic, fictional Markdown source fixtures live in `apps/api/fixtures/alpanin/`. They deliberately include two historical versions so future import and retrieval tests can exercise version differences without using medical source material.
 
+## Traceable Markdown Import
+
+The first executable ingestion path accepts only controlled fixture Markdown files. It calculates the source SHA-256, rejects duplicate content for the same source, parses explicit page markers and heading structure, and creates one immutable document version, section set, chunk set, ingestion audit record, and keyword-baseline index version in a database transaction. A failed parse leaves the source evidence tables unchanged while retaining a failed ingestion record with an error code.
+
+Use the API to import the fictional fixture:
+
+```powershell
+$body = @{
+  source_file_path = "alpanin/2024.03.md"
+  title = "阿尔法宁片说明书（虚构演示资料）"
+  organization = "示例药品资料中心"
+  document_type = "drug_label"
+  source_url = "https://example.invalid/documents/alpanin"
+  license_notice = "虚构演示资料，仅用于自动化测试和产品演示。"
+  version_label = "2024.03"
+  effective_date = "2024-03-01"
+  language = "zh-CN"
+} | ConvertTo-Json
+Invoke-RestMethod http://localhost:8000/api/documents -Method Post -ContentType "application/json" -Body $body
+```
+
+Then query the returned task through `GET /api/ingestions/{ingestion_id}`. This is intentionally a synchronous, fixture-only API for the first closed loop. File uploads, PDF/OCR parsing, external model calls, and background workers remain outside this stage.
+
 ## MVP-0 Demo
 
 The client is a document verification workbench for healthcare professionals. It uses clearly labelled fictional material to demonstrate four controlled result states:

@@ -19,6 +19,10 @@ class Base(DeclarativeBase):
     pass
 
 
+def enum_values(enum_type: type[StrEnum]) -> list[str]:
+    return [member.value for member in enum_type]
+
+
 class DocumentType(StrEnum):
     DRUG_LABEL = "drug_label"
     CLINICAL_GUIDELINE = "clinical_guideline"
@@ -60,7 +64,9 @@ class SourceDocument(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(String(500))
     organization: Mapped[str] = mapped_column(String(300))
-    document_type: Mapped[DocumentType] = mapped_column(Enum(DocumentType, name="document_type"))
+    document_type: Mapped[DocumentType] = mapped_column(
+        Enum(DocumentType, name="document_type", values_callable=enum_values)
+    )
     source_url: Mapped[str] = mapped_column(String(2000))
     license_notice: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -85,7 +91,8 @@ class DocumentVersion(Base):
     source_file_uri: Mapped[str] = mapped_column(String(2000))
     parser_version: Mapped[str] = mapped_column(String(100))
     status: Mapped[DocumentVersionStatus] = mapped_column(
-        Enum(DocumentVersionStatus, name="document_version_status"), default=DocumentVersionStatus.REGISTERED
+        Enum(DocumentVersionStatus, name="document_version_status", values_callable=enum_values),
+        default=DocumentVersionStatus.REGISTERED,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -153,7 +160,9 @@ class IndexVersion(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     label: Mapped[str] = mapped_column(String(100), unique=True)
-    status: Mapped[IndexStatus] = mapped_column(Enum(IndexStatus, name="index_status"), default=IndexStatus.BUILDING)
+    status: Mapped[IndexStatus] = mapped_column(
+        Enum(IndexStatus, name="index_status", values_callable=enum_values), default=IndexStatus.BUILDING
+    )
     chunking_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     embedding_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -166,7 +175,9 @@ class IngestionJob(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     document_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("document_versions.id", ondelete="RESTRICT"))
     index_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"))
-    status: Mapped[IngestionStatus] = mapped_column(Enum(IngestionStatus, name="ingestion_status"), default=IngestionStatus.PENDING)
+    status: Mapped[IngestionStatus] = mapped_column(
+        Enum(IngestionStatus, name="ingestion_status", values_callable=enum_values), default=IngestionStatus.PENDING
+    )
     input_manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(100))
     error_detail: Mapped[str | None] = mapped_column(Text)
@@ -179,7 +190,9 @@ class EvaluationCase(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     question: Mapped[str] = mapped_column(Text, unique=True)
-    expected_status: Mapped[AnswerStatus] = mapped_column(Enum(AnswerStatus, name="answer_status"))
+    expected_status: Mapped[AnswerStatus] = mapped_column(
+        Enum(AnswerStatus, name="answer_status", values_callable=enum_values)
+    )
     expected_answer: Mapped[str | None] = mapped_column(Text)
     acceptable_citation_ids: Mapped[list[str]] = mapped_column(ARRAY(String(160)))
     annotation_version: Mapped[str] = mapped_column(String(100))
@@ -192,7 +205,9 @@ class QueryAudit(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     request_id: Mapped[str] = mapped_column(String(100), unique=True)
     query: Mapped[str] = mapped_column(Text)
-    answer_status: Mapped[AnswerStatus] = mapped_column(Enum(AnswerStatus, name="query_answer_status"))
+    answer_status: Mapped[AnswerStatus] = mapped_column(
+        Enum(AnswerStatus, name="query_answer_status", values_callable=enum_values)
+    )
     index_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"))
     retrieval_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     model_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
