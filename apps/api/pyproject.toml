@@ -27,4 +27,4 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 
 [tool.setuptools]
-packages = ["app", "app.api", "app.core", "app.db", "app.schemas"]
+packages = ["app", "app.api", "app.core", "app.db", "app.ingestion", "app.schemas"]
