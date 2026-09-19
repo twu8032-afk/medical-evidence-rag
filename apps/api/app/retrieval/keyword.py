@@ -1,0 +1,95 @@
+"""A small, explainable keyword retriever for traceable evidence chunks."""
+
+from dataclasses import dataclass
+import re
+from typing import Iterable
+
+from app.ingestion.markdown import EvidenceChunk
+
+
+CHINESE_TEXT = re.compile(r"[\u4e00-\u9fff]+")
+MIN_TERM_LENGTH = 2
+MAX_TERM_LENGTH = 8
+
+
+@dataclass(frozen=True)
+class RetrievalResult:
+    """A retrieved chunk and the observable reasons it was selected."""
+
+    chunk: EvidenceChunk
+    score: int
+    matched_terms: tuple[str, ...]
+
+
+class KeywordRetriever:
+    """Rank chunks using only terms that occur in the user's question.
+
+    This deliberately small first version keeps every ranking reason visible:
+    a match in evidence text is stronger than a section-title match, which is
+    stronger than a document-title match. It is a baseline, not a substitute
+    for a Chinese tokenizer or semantic retrieval.
+    """
+
+    def search(self, question: str, chunks: Iterable[EvidenceChunk]) -> list[RetrievalResult]:
+        chunk_list = list(chunks)
+        query_terms = self._query_terms(question, chunk_list)
+        results: list[RetrievalResult] = []
+
+        for chunk in chunk_list:
+            score, matched_terms = self._score(chunk, query_terms)
+            if score:
+                results.append(
+                    RetrievalResult(
+                        chunk=chunk,
+                        score=score,
+                        matched_terms=tuple(matched_terms),
+                    )
+                )
+
+        return sorted(results, key=lambda result: (-result.score, result.chunk.chunk_id))
+
+    @staticmethod
+    def _query_terms(question: str, chunks: list[EvidenceChunk]) -> tuple[str, ...]:
+        searchable_text = " ".join(
+            " ".join((chunk.document_title, *chunk.section_path, chunk.text)) for chunk in chunks
+        )
+        terms: set[str] = set()
+
+        for chinese_sequence in CHINESE_TEXT.findall(question):
+            max_length = min(MAX_TERM_LENGTH, len(chinese_sequence))
+            for length in range(MIN_TERM_LENGTH, max_length + 1):
+                for start in range(len(chinese_sequence) - length + 1):
+                    candidate = chinese_sequence[start : start + length]
+                    if candidate in searchable_text:
+                        terms.add(candidate)
+
+        meaningful_terms = {
+            term
+            for term in terms
+            if not any(term != other and term in other for other in terms)
+        }
+        return tuple(sorted(meaningful_terms, key=lambda term: (-len(term), term)))
+
+    @staticmethod
+    def _score(chunk: EvidenceChunk, query_terms: tuple[str, ...]) -> tuple[int, list[str]]:
+        section_text = " ".join(chunk.section_path)
+        direct_score = 0
+        direct_matches: list[str] = []
+
+        for term in query_terms:
+            term_score = 0
+            if term in chunk.text:
+                term_score += 3
+            if term in section_text:
+                term_score += 2
+
+            if term_score:
+                direct_score += term_score
+                direct_matches.append(term)
+
+        # A document title identifies the medicine, but cannot on its own make
+        # every chunk in that document responsive to the user's question.
+        if not direct_score:
+            return 0, []
+
+        return direct_score, direct_matches
