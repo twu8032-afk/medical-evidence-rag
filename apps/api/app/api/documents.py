@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.db.models import Chunk, DocumentVersion, IngestionJob
 from app.ingestion.service import DocumentImportCommand, DocumentImportError, import_markdown_document

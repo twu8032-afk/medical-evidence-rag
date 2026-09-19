@@ -10,6 +10,13 @@ class Settings(BaseSettings):
     test_database_url: str = "postgresql+asyncpg://medical_rag:change-me-for-local-development@localhost:5432/medical_rag_test"
     api_cors_origins: list[str] = ["http://localhost:5173"]
     log_level: str = "INFO"
+    embedding_provider: str = "siliconflow"
+    embedding_api_base_url: str = "https://api.siliconflow.cn/v1/embeddings"
+    embedding_api_key: str | None = None
+    embedding_model: str = "Qwen/Qwen3-Embedding-8B"
+    embedding_dimensions: int = 4096
+    embedding_batch_size: int = 8
+    embedding_timeout_seconds: float = 30.0
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

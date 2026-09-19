@@ -7,7 +7,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
 from app.db.testing import assert_test_database_url
@@ -66,6 +66,8 @@ async def database_engine(test_database_url: str):
             "query_audits",
             "evaluation_cases",
             "ingestion_jobs",
+            "chunk_embeddings",
+            "index_document_versions",
             "chunks",
             "sections",
             "document_versions",

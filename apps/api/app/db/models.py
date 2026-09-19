@@ -165,8 +165,26 @@ class IndexVersion(Base):
     )
     chunking_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     embedding_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    document_count: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    embedded_chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    total_latency_ms: Mapped[int | None] = mapped_column(Integer)
+    total_prompt_tokens: Mapped[int | None] = mapped_column(Integer)
+    cost_microunits: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    error_detail: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class IndexDocumentVersion(Base):
+    __tablename__ = "index_document_versions"
+
+    index_version_id: Mapped[UUID] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"), primary_key=True)
+    document_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="RESTRICT"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class IngestionJob(Base):

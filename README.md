@@ -12,7 +12,7 @@ SourceDocument -> DocumentVersion -> Section -> Chunk -> citation_id
 
 `source_documents` represents the stable source identity. Each newly obtained source file is a separate append-only `document_versions` record; historical versions are never silently replaced. `sections` preserve the document structure, and immutable `chunks` carry globally unique `citation_id` values for retrieval and audit. A database composite foreign key prevents a chunk from being attached to a section from another document version.
 
-`index_versions`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` provide ingestion, index publication, evaluation, and query traceability. Search only considers published document versions and records every request, including insufficient-evidence results, in `query_audits`.
+`index_versions`, `index_document_versions`, `chunk_embeddings`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` provide ingestion, index publication, evaluation, and query traceability. A vector index freezes its published document-version membership and stores each embedding with its input hash, provider request identifier, latency, and token usage. Published index versions and their snapshot records are database-immutable. Search only considers published document versions and records every request, including insufficient-evidence results, in `query_audits`.
 
 Deterministic, fictional Markdown source fixtures live in `apps/api/fixtures/alpanin/`. They deliberately include two historical versions so future import and retrieval tests can exercise version differences without using medical source material.
 
@@ -45,7 +45,13 @@ After importing published sources, retrieve the matching original text through `
 
 Use `GET /api/citations/{citation_id}` to retrieve the cited chunk, its section context, document version, effective date, page range, source URL, and license notice. The Vue workbench calls these endpoints directly and only lets users expand context that belongs to a published source.
 
-The current keyword baseline is intentionally limited: it is neither semantic retrieval nor a clinical decision engine. LLM-based answering, embeddings/vector ranking, PDF/OCR ingestion, and production source acquisition remain outside this MVP closed loop.
+The current keyword baseline is intentionally limited: it is neither semantic retrieval nor a clinical decision engine. This release can separately build and publish auditable 4096-dimensional embedding snapshots through `POST /api/indexes/vector`; it does not yet use them to rank search results. LLM-based answering, vector ranking, PDF/OCR ingestion, production source acquisition, and real-file uploads remain outside this MVP closed loop.
+
+## Vector Index Publication
+
+Configure `EMBEDDING_API_KEY` only in the local `.env` file or runtime environment. The key is never stored in the database or repository. `POST /api/indexes/vector` accepts a unique `label` and optional published `document_version_ids`; without IDs it snapshots every currently published version. A provider failure leaves the new index marked `failed` and does not alter any published index.
+
+The configured embedding model returns 4096-dimensional vectors. pgvector cannot create a standard HNSW index at that dimension, so this stage preserves the original vectors and their audit trail without claiming ANN performance. The next retrieval stage must select and evaluate a compatible reduced-dimensional or quantized representation before vector ranking is enabled.
 
 ## MVP-0 Demo
 

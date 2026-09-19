@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.documents import router as documents_router
 from app.api.evidence import router as evidence_router
 from app.api.health import router as health_router
+from app.api.indexes import router as indexes_router
 from app.core.config import Settings, get_settings
 from app.core.request_id import RequestIdMiddleware
 from app.db.database import DatabaseHealthcheck, SqlAlchemyDatabase
@@ -27,6 +28,7 @@ def create_app(
             await app_database.dispose()
 
     app = FastAPI(title="Medical Evidence Retrieval API", lifespan=lifespan)
+    app.state.settings = app_settings
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -39,6 +41,7 @@ def create_app(
     app.include_router(health_router, prefix="/api", include_in_schema=False)
     app.include_router(documents_router, prefix="/api")
     app.include_router(evidence_router, prefix="/api")
+    app.include_router(indexes_router, prefix="/api")
     return app
 
 

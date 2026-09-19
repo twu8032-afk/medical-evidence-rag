@@ -48,10 +48,12 @@ async def test_migrations_create_traceable_schema(test_database_url: str, databa
         "chunks",
         "ingestion_jobs",
         "index_versions",
+        "index_document_versions",
+        "chunk_embeddings",
         "evaluation_cases",
         "query_audits",
     }.issubset(tables)
-    assert revision == "0005_evaluation_audit"
+    assert revision == "0006_vector_index_snapshot"
 
 
 @pytest.mark.asyncio
@@ -174,3 +176,44 @@ async def test_chunks_cannot_cross_versions_or_reuse_citation_ids(database_engin
             with pytest.raises(DBAPIError, match="immutable"):
                 async with connection.begin_nested():
                     await connection.execute(text("UPDATE chunks SET text = '修改' WHERE citation_id = 'CIT-ALP-2024-4.3-P12'"))
+
+
+@pytest.mark.asyncio
+async def test_published_index_snapshots_are_immutable(database_engine: AsyncEngine):
+    index_id = str(uuid4())
+    _, document_version_id = await create_source_and_version(database_engine)
+    async with database_engine.begin() as connection:
+        await connection.execute(
+            text(
+                """
+                INSERT INTO index_versions (id, label, status, chunking_config, embedding_config)
+                VALUES (CAST(:id AS uuid), 'published-snapshot', 'published', '{}', '{}')
+                """
+            ),
+            {"id": index_id},
+        )
+        await connection.execute(
+            text(
+                """
+                INSERT INTO index_document_versions (index_version_id, document_version_id)
+                VALUES (CAST(:index_id AS uuid), CAST(:document_version_id AS uuid))
+                """
+            ),
+            {"index_id": index_id, "document_version_id": document_version_id},
+        )
+
+    async with database_engine.connect() as connection:
+        async with connection.begin():
+            with pytest.raises(DBAPIError, match="immutable"):
+                async with connection.begin_nested():
+                    await connection.execute(
+                        text("UPDATE index_versions SET label = 'changed' WHERE id = CAST(:id AS uuid)"), {"id": index_id}
+                    )
+            with pytest.raises(DBAPIError, match="immutable"):
+                async with connection.begin_nested():
+                    await connection.execute(text("DELETE FROM index_versions WHERE id = CAST(:id AS uuid)"), {"id": index_id})
+            with pytest.raises(DBAPIError, match="immutable"):
+                async with connection.begin_nested():
+                    await connection.execute(
+                        text("DELETE FROM index_document_versions WHERE index_version_id = CAST(:id AS uuid)"), {"id": index_id}
+                    )
