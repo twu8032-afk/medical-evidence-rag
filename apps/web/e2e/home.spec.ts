@@ -1,5 +1,29 @@
 import { expect, test } from '@playwright/test'
 
+const apiBaseUrl = 'http://localhost:8000'
+
+test.beforeAll(async ({ request }) => {
+  const payloads = [
+    { source_file_path: 'alpanin/2023.06.md', version_label: '2023.06', effective_date: '2023-06-01' },
+    { source_file_path: 'alpanin/2024.03.md', version_label: '2024.03', effective_date: '2024-03-01' },
+  ]
+
+  for (const fixture of payloads) {
+    const response = await request.post(`${apiBaseUrl}/api/documents`, {
+      data: {
+        ...fixture,
+        title: '阿尔法宁片说明书（虚构演示资料）',
+        organization: '示例药品资料中心',
+        document_type: 'drug_label',
+        source_url: 'https://example.invalid/documents/alpanin',
+        license_notice: '虚构演示资料，仅用于自动化测试和产品演示。',
+        language: 'zh-CN',
+      },
+    })
+    expect([201, 409]).toContain(response.status())
+  }
+})
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
@@ -8,31 +32,25 @@ test('shows the live backend and database connection status', async ({ page }) =
   await expect(page.getByText('服务已连接')).toBeVisible()
 })
 
-test('shows source metadata and expandable context for a contraindication check', async ({ page }) => {
+test('searches published evidence and expands the database citation context', async ({ page }) => {
   await page.getByRole('button', { name: '核对资料' }).click()
 
-  await expect(page.getByText('已核对到依据')).toBeVisible()
+  await expect(page.getByText('已检索到依据')).toBeVisible()
   await expect(page.getByText('4.3 禁忌症，第 12 页')).toBeVisible()
   await page.getByRole('button', { name: '查看原文上下文' }).click()
-  await expect(page.getByTestId('citation-context')).toContainText('既往过敏史')
+  await expect(page.getByTestId('citation-context')).toContainText('严重超敏反应')
 })
 
-test('shows controlled insufficient-evidence and source-conflict states', async ({ page }) => {
+test('shows controlled insufficient-evidence state from the API', async ({ page }) => {
   await page.getByRole('button', { name: '证据不足' }).click()
-  await expect(page.getByText('当前已收录的演示资料不足以支持对此问题作出结论。')).toBeVisible()
+  await expect(page.getByText('当前未检索到可回查的匹配原文。')).toBeVisible()
   await expect(page.getByText('不表示医学上不存在相关信息')).toBeVisible()
-
-  await page.getByRole('button', { name: '版本差异' }).click()
-  await expect(page.getByText('来源存在差异')).toBeVisible()
-  const results = page.getByRole('region', { name: '核对结果' })
-  await expect(results.getByText('2023.06')).toBeVisible()
-  await expect(results.getByText('2024.03')).toBeVisible()
 })
 
 test('blocks individualized dosing as outside the evidence-checking scope', async ({ page }) => {
   await page.getByRole('button', { name: '个体化剂量' }).click()
 
-  await expect(page.getByText('超出资料核对范围')).toBeVisible()
-  await expect(page.getByText('请依据完整临床信息由具备资质的医疗专业人员作出判断')).toBeVisible()
+  await expect(page.getByText('超出资料核对范围', { exact: true })).toBeVisible()
+  await expect(page.getByText('由具备资质的医疗专业人员依据完整临床信息判断')).toBeVisible()
   await expect(page.getByRole('heading', { name: '原文证据' })).not.toBeVisible()
 })

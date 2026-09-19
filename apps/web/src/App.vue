@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import EvidenceCard from './components/EvidenceCard.vue'
 import type { AnswerResponse, SearchFilters } from './api/evidence'
 import { getHealthStatus } from './api/health'
-import { mockEvidenceClient } from './api/mockEvidenceClient'
+import { httpEvidenceClient } from './api/httpEvidenceClient'
 
 const query = ref('阿尔法宁片有哪些禁忌症？')
 const filters = ref<SearchFilters>({
@@ -19,13 +19,16 @@ const serviceStatus = ref<'checking' | 'connected' | 'unavailable'>('checking')
 
 const statusLabel = computed(() => {
   const labels = {
-    answered: '已核对到依据',
+    answered: '已检索到依据',
     insufficient_evidence: '证据不足',
-    conflicting_sources: '来源存在差异',
     out_of_scope: '超出资料核对范围',
   }
   return result.value ? labels[result.value.status] : ''
 })
+
+function isIndividualizedDecisionRequest(value: string): boolean {
+  return ['剂量', '处方', '怎么用药', '治疗方案'].some((keyword) => value.includes(keyword))
+}
 
 async function submitSearch() {
   if (!query.value.trim()) {
@@ -33,8 +36,27 @@ async function submitSearch() {
   }
 
   isSearching.value = true
-  result.value = await mockEvidenceClient.answer(query.value, filters.value)
-  isSearching.value = false
+  try {
+    if (isIndividualizedDecisionRequest(query.value)) {
+      result.value = {
+        status: 'out_of_scope',
+        query: query.value.trim(),
+        detail: '个体化用药或治疗决策不属于本工具的资料核对范围，请由具备资质的医疗专业人员依据完整临床信息判断。',
+        citations: [],
+      }
+    } else {
+      result.value = await httpEvidenceClient.answer(query.value, filters.value)
+    }
+  } catch {
+    result.value = {
+      status: 'insufficient_evidence',
+      query: query.value.trim(),
+      detail: '资料检索服务暂不可用，无法完成原文核对。',
+      citations: [],
+    }
+  } finally {
+    isSearching.value = false
+  }
 }
 
 function loadScenario(scenarioQuery: string) {
@@ -107,7 +129,7 @@ onMounted(async () => {
             <select v-model="filters.effectiveDate">
               <option value="all">全部日期</option>
               <option value="2024-03-01">2024-03-01</option>
-              <option value="2023-06-15">2023-06-15</option>
+              <option value="2023-06-01">2023-06-01</option>
             </select>
           </label>
         </div>
@@ -130,8 +152,10 @@ onMounted(async () => {
           <span class="status" :class="result.status">{{ statusLabel }}</span>
         </div>
 
-        <section class="answer" :class="result.status" aria-label="结论">
-          <p>{{ result.summary }}</p>
+        <section class="answer" :class="result.status" aria-label="检索状态">
+          <p v-if="result.status === 'answered'">已从已发布资料中检索到匹配的原文证据。</p>
+          <p v-else-if="result.status === 'insufficient_evidence'">当前未检索到可回查的匹配原文。</p>
+          <p v-else>该问题超出资料核对范围。</p>
           <p v-if="result.detail" class="detail">{{ result.detail }}</p>
         </section>
 
@@ -147,7 +171,7 @@ onMounted(async () => {
             v-for="citation in result.citations"
             :key="citation.id"
             :citation="citation"
-            :highlighted="result.status === 'conflicting_sources'"
+            :load-detail="httpEvidenceClient.getCitation"
           />
         </section>
       </section>

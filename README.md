@@ -12,7 +12,7 @@ SourceDocument -> DocumentVersion -> Section -> Chunk -> citation_id
 
 `source_documents` represents the stable source identity. Each newly obtained source file is a separate append-only `document_versions` record; historical versions are never silently replaced. `sections` preserve the document structure, and immutable `chunks` carry globally unique `citation_id` values for retrieval and audit. A database composite foreign key prevents a chunk from being attached to a section from another document version.
 
-`index_versions`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` are also present for future ingestion, index publication, evaluation, and query traceability. This stage defines the storage contract only; it does not add document-import or search endpoints.
+`index_versions`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` provide ingestion, index publication, evaluation, and query traceability. Search only considers published document versions and records every request, including insufficient-evidence results, in `query_audits`.
 
 Deterministic, fictional Markdown source fixtures live in `apps/api/fixtures/alpanin/`. They deliberately include two historical versions so future import and retrieval tests can exercise version differences without using medical source material.
 
@@ -39,16 +39,23 @@ Invoke-RestMethod http://localhost:8000/api/documents -Method Post -ContentType 
 
 Then query the returned task through `GET /api/ingestions/{ingestion_id}`. This is intentionally a synchronous, fixture-only API for the first closed loop. File uploads, PDF/OCR parsing, external model calls, and background workers remain outside this stage.
 
+## Evidence Retrieval
+
+After importing published sources, retrieve the matching original text through `GET /api/evidence/search`. It accepts `query` plus optional `document_type`, `organization`, `version`, `effective_date`, and `limit` (1-20) filters. The current baseline first filters rows in PostgreSQL, then ranks candidate chunks using observable keyword matches. It returns scores, matched terms, source metadata, and the exact citation ID; it does not generate a medical conclusion.
+
+Use `GET /api/citations/{citation_id}` to retrieve the cited chunk, its section context, document version, effective date, page range, source URL, and license notice. The Vue workbench calls these endpoints directly and only lets users expand context that belongs to a published source.
+
+The current keyword baseline is intentionally limited: it is neither semantic retrieval nor a clinical decision engine. LLM-based answering, embeddings/vector ranking, PDF/OCR ingestion, and production source acquisition remain outside this MVP closed loop.
+
 ## MVP-0 Demo
 
-The client is a document verification workbench for healthcare professionals. It uses clearly labelled fictional material to demonstrate four controlled result states:
+The client is a document verification workbench for healthcare professionals. It uses clearly labelled fictional material to demonstrate controlled result states:
 
-- A contraindication check with a stable citation, document version, effective date, section, page number, and expandable source context.
-- Source-version differences displayed side by side without merging them into a medical recommendation.
+- A published-evidence search with a stable citation, document version, effective date, section, page number, and expandable source context.
 - An insufficient-evidence response that does not claim the information is medically absent.
 - An out-of-scope response for individualized dosing or treatment decisions.
 
-The client uses a local mock evidence adapter in this stage. Its `AnswerResponse`, `Citation`, and filter contracts are intended to be retained when the real evidence and answer APIs are implemented.
+The client uses the real evidence and citation APIs, rather than local mock evidence. It displays retrieved original material for verification and does not turn that material into an individualized recommendation.
 
 ## Run with Docker Compose
 
