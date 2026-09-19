@@ -54,6 +54,15 @@ function matchesOrganization(filters: SearchFilters, organization: SearchFilters
   return filters.organization === 'all' || filters.organization === organization
 }
 
+function matchesPublication(filters: SearchFilters, citation: Citation): boolean {
+  return (filters.version === 'all' || filters.version === citation.version)
+    && (filters.effectiveDate === 'all' || filters.effectiveDate === citation.effectiveDate)
+}
+
+function hasMatchingCitation(filters: SearchFilters, citation: Citation): boolean {
+  return matchesPublication(filters, citation)
+}
+
 export const mockEvidenceClient: EvidenceClient = {
   async answer(query, filters) {
     const normalizedQuery = query.trim()
@@ -71,30 +80,56 @@ export const mockEvidenceClient: EvidenceClient = {
     }
 
     if (supportsDrugLabel && includesAny(normalizedQuery, ['禁忌症', '禁用', '过敏'])) {
+      const citations = [contraindicationCitation].filter((citation) => hasMatchingCitation(filters, citation))
+      if (!citations.length) {
+        return insufficientEvidenceResponse(normalizedQuery)
+      }
+
       return {
         status: 'answered',
         query: normalizedQuery,
         summary: '演示资料显示：对阿尔法宁片活性成分或任一辅料有严重超敏反应的患者禁用。',
-        citations: [contraindicationCitation],
+        citations,
       }
     }
 
     if (supportsDrugLabel && includesAny(normalizedQuery, ['不良反应', '皮疹', '版本差异'])) {
+      const citations = [oldAdverseReactionCitation, newAdverseReactionCitation]
+        .filter((citation) => hasMatchingCitation(filters, citation))
+
+      if (!citations.length) {
+        return insufficientEvidenceResponse(normalizedQuery)
+      }
+
+      if (citations.length === 1) {
+        return {
+          status: 'answered',
+          query: normalizedQuery,
+          summary: `演示资料显示：${citations[0].excerpt}`,
+          detail: '当前筛选条件仅保留一个资料版本，无法据此判断版本间是否存在差异。',
+          citations,
+        }
+      }
+
       return {
         status: 'conflicting_sources',
         query: normalizedQuery,
         summary: '不同版本的演示说明书对皮疹的描述存在差异，不能合并为单一结论。',
         detail: '核对时请优先使用适用于当前场景的最新获批版本，并保留版本差异记录。',
-        citations: [oldAdverseReactionCitation, newAdverseReactionCitation],
+        citations,
       }
     }
 
-    return {
+    return insufficientEvidenceResponse(normalizedQuery, supportsDrugLabel)
+  },
+}
+
+function insufficientEvidenceResponse(query: string, includeNearestCitation = false): AnswerResponse {
+  return {
       status: 'insufficient_evidence',
-      query: normalizedQuery,
+      query,
       summary: '当前已收录的演示资料不足以支持对此问题作出结论。',
       detail: '这不表示医学上不存在相关信息。请核对权威原始资料，或在资料库补充相应来源后重试。',
-      citations: supportsDrugLabel ? [contraindicationCitation] : [],
-    }
-  },
+      citations: includeNearestCitation ? [contraindicationCitation] : [],
+  }
 }

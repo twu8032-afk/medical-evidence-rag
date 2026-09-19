@@ -3,6 +3,8 @@ export type AnswerStatus = 'answered' | 'insufficient_evidence' | 'conflicting_s
 export interface SearchFilters {
   documentType: 'all' | 'drug_label' | 'clinical_guideline'
   organization: 'all' | '示例药品资料中心' | '示例临床指南协作组'
+  version: 'all' | '2024.03' | '2023.06'
+  effectiveDate: 'all' | '2024-03-01' | '2023-06-15'
 }
 
 export interface Citation {

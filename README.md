@@ -17,9 +17,9 @@ The client uses a local mock evidence adapter in this stage. Its `AnswerResponse
 
 1. Copy `.env.example` to `.env` and replace the local database password if needed.
 2. Run `docker compose up --build`.
-3. Open `http://localhost:5173` and verify `http://localhost:8000/api/health` returns a connected database status.
+3. Open `http://localhost:5173`, confirm the page shows `服务已连接`, and verify both `http://localhost:8000/health` and `http://localhost:8000/api/health` return a connected database status.
 
-The Compose database initializes the `vector` extension. Its data is stored in the `postgres_data` Docker volume.
+The API applies Alembic migrations before it starts. The first revision enables `pgvector`; the Compose database also initializes the extension for direct database access. Data is stored in the `postgres_data` Docker volume.
 
 ## Local Development
 
@@ -36,6 +36,19 @@ In a separate terminal, start the client:
 Set-Location apps/web
 npm install
 npm run dev
+```
+
+Apply schema changes manually when running the API outside Compose:
+
+```powershell
+Set-Location apps/api
+uv run alembic upgrade head
+```
+
+Or, from the repository root:
+
+```powershell
+uv run --project apps/api alembic --config apps/api/alembic.ini upgrade head
 ```
 
 ## Verification

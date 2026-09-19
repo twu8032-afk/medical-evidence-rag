@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App.vue'
 
@@ -10,6 +10,30 @@ async function searchFor(wrapper: ReturnType<typeof mount>, query: string) {
 }
 
 describe('App', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: 'ok',
+        service: 'api',
+        request_id: 'test-request',
+        database: 'connected',
+      }),
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reads and displays the backend health status', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/health')
+    expect(wrapper.text()).toContain('服务已连接')
+  })
+
   it('shows a traceable contraindication answer and expands the citation context', async () => {
     const wrapper = mount(App)
 
@@ -41,6 +65,20 @@ describe('App', () => {
     expect(wrapper.text()).toContain('来源存在差异')
     expect(wrapper.text()).toContain('2023.06')
     expect(wrapper.text()).toContain('2024.03')
+  })
+
+  it('uses version and effective-date filters when returning demo evidence', async () => {
+    const wrapper = mount(App)
+
+    await wrapper.get('select').setValue('drug_label')
+    await wrapper.findAll('select')[2].setValue('2023.06')
+    await wrapper.findAll('select')[3].setValue('2023-06-15')
+    await searchFor(wrapper, '阿尔法宁片皮疹不良反应的版本差异？')
+
+    const evidence = wrapper.get('.evidence-list')
+    expect(wrapper.text()).toContain('已核对到依据')
+    expect(evidence.text()).toContain('2023.06')
+    expect(evidence.text()).not.toContain('2024.03')
   })
 
   it('blocks individualized dosing requests before returning evidence', async () => {

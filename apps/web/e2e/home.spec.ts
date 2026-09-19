@@ -4,6 +4,10 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
+test('shows the live backend and database connection status', async ({ page }) => {
+  await expect(page.getByText('服务已连接')).toBeVisible()
+})
+
 test('shows source metadata and expandable context for a contraindication check', async ({ page }) => {
   await page.getByRole('button', { name: '核对资料' }).click()
 
@@ -20,8 +24,9 @@ test('shows controlled insufficient-evidence and source-conflict states', async 
 
   await page.getByRole('button', { name: '版本差异' }).click()
   await expect(page.getByText('来源存在差异')).toBeVisible()
-  await expect(page.getByText('2023.06')).toBeVisible()
-  await expect(page.getByText('2024.03')).toBeVisible()
+  const results = page.getByRole('region', { name: '核对结果' })
+  await expect(results.getByText('2023.06')).toBeVisible()
+  await expect(results.getByText('2024.03')).toBeVisible()
 })
 
 test('blocks individualized dosing as outside the evidence-checking scope', async ({ page }) => {

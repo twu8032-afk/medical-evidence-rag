@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import EvidenceCard from './components/EvidenceCard.vue'
 import type { AnswerResponse, SearchFilters } from './api/evidence'
+import { getHealthStatus } from './api/health'
 import { mockEvidenceClient } from './api/mockEvidenceClient'
 
 const query = ref('阿尔法宁片有哪些禁忌症？')
-const filters = ref<SearchFilters>({ documentType: 'all', organization: 'all' })
+const filters = ref<SearchFilters>({
+  documentType: 'all',
+  organization: 'all',
+  version: 'all',
+  effectiveDate: 'all',
+})
 const result = ref<AnswerResponse | null>(null)
 const isSearching = ref(false)
+const serviceStatus = ref<'checking' | 'connected' | 'unavailable'>('checking')
 
 const statusLabel = computed(() => {
   const labels = {
@@ -34,6 +41,15 @@ function loadScenario(scenarioQuery: string) {
   query.value = scenarioQuery
   void submitSearch()
 }
+
+onMounted(async () => {
+  try {
+    const health = await getHealthStatus()
+    serviceStatus.value = health.status === 'ok' && health.database === 'connected' ? 'connected' : 'unavailable'
+  } catch {
+    serviceStatus.value = 'unavailable'
+  }
+})
 </script>
 
 <template>
@@ -43,7 +59,12 @@ function loadScenario(scenarioQuery: string) {
         <p class="product-tag">资料核对工作台</p>
         <h1>医疗循证资料检索助手</h1>
       </div>
-      <p class="demo-tag">MVP-0 演示资料</p>
+      <div class="topbar-status">
+        <p class="service-status" :class="serviceStatus" aria-live="polite">
+          {{ serviceStatus === 'connected' ? '服务已连接' : serviceStatus === 'checking' ? '正在检查服务' : '服务暂不可用' }}
+        </p>
+        <p class="demo-tag">MVP-0 演示资料</p>
+      </div>
     </header>
 
     <section class="workspace" aria-label="资料检索">
@@ -71,6 +92,22 @@ function loadScenario(scenarioQuery: string) {
               <option value="all">全部机构</option>
               <option value="示例药品资料中心">示例药品资料中心</option>
               <option value="示例临床指南协作组">示例临床指南协作组</option>
+            </select>
+          </label>
+          <label>
+            资料版本
+            <select v-model="filters.version">
+              <option value="all">全部版本</option>
+              <option value="2024.03">2024.03</option>
+              <option value="2023.06">2023.06</option>
+            </select>
+          </label>
+          <label>
+            生效日期
+            <select v-model="filters.effectiveDate">
+              <option value="all">全部日期</option>
+              <option value="2024-03-01">2024-03-01</option>
+              <option value="2023-06-15">2023-06-15</option>
             </select>
           </label>
         </div>

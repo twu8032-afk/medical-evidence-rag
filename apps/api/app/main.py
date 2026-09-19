@@ -33,7 +33,8 @@ def create_app(
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "X-Request-ID"],
     )
-    app.include_router(health_router, prefix="/api")
+    app.include_router(health_router)
+    app.include_router(health_router, prefix="/api", include_in_schema=False)
     return app
 
 

@@ -74,6 +74,27 @@ p {
   padding: 5px 9px;
 }
 
+.topbar-status {
+  align-items: flex-end;
+  display: grid;
+  gap: 6px;
+}
+
+.service-status {
+  color: #52606d;
+  font-size: 12px;
+  margin: 0;
+  text-align: right;
+}
+
+.service-status.connected {
+  color: #087f74;
+}
+
+.service-status.unavailable {
+  color: #9a4324;
+}
+
 .workspace {
   margin: 0 auto;
   max-width: 1200px;
@@ -355,6 +376,14 @@ blockquote {
     align-items: flex-start;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .topbar-status {
+    align-items: flex-start;
+  }
+
+  .service-status {
+    text-align: left;
   }
 
   .workspace {

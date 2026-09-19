@@ -19,18 +19,19 @@ class UnavailableDatabase:
         return None
 
 
-def test_health_check_returns_request_id_and_database_status():
+def test_health_check_returns_request_id_and_database_status_for_both_routes():
     with TestClient(create_app(database=ConnectedDatabase())) as client:
-        response = client.get("/api/health", headers={"X-Request-ID": "test-request"})
+        for path in ("/health", "/api/health"):
+            response = client.get(path, headers={"X-Request-ID": "test-request"})
 
-    assert response.status_code == 200
-    assert response.headers["X-Request-ID"] == "test-request"
-    assert response.json() == {
-        "status": "ok",
-        "service": "api",
-        "request_id": "test-request",
-        "database": "connected",
-    }
+            assert response.status_code == 200
+            assert response.headers["X-Request-ID"] == "test-request"
+            assert response.json() == {
+                "status": "ok",
+                "service": "api",
+                "request_id": "test-request",
+                "database": "connected",
+            }
 
 
 def test_health_check_returns_503_when_database_is_unavailable():
