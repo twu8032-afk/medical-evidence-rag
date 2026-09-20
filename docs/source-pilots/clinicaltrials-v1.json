@@ -1,0 +1,48 @@
+{
+  "name": "clinicaltrials-structured-source-pilot",
+  "version": "v1",
+  "scope": "source-verification-pilot",
+  "not_for_clinical_validation": true,
+  "records": [
+    {
+      "nct_id": "NCT01059123",
+      "registry_identifier": "clinicaltrials-api-sample-2026-09-20",
+      "local_path": "ClinicalTrials/NCT01059123.json",
+      "source_url": "https://clinicaltrials.gov/study/NCT01059123",
+      "upstream_last_updated": "2014-02-07",
+      "sha256": "21d74be93cd599a95d380b2f777fd0432c80b0523c2728cdd02abb2e6e182828"
+    },
+    {
+      "nct_id": "NCT01092676",
+      "registry_identifier": "clinicaltrials-api-sample-2026-09-20",
+      "local_path": "ClinicalTrials/NCT01092676.json",
+      "source_url": "https://clinicaltrials.gov/study/NCT01092676",
+      "upstream_last_updated": "2019-11-26",
+      "sha256": "3a3c3fb7203769c499fc937d6fbe76abc5198f645eea4df1799e130565a849ad"
+    },
+    {
+      "nct_id": "NCT02853292",
+      "registry_identifier": "clinicaltrials-api-sample-2026-09-20",
+      "local_path": "ClinicalTrials/NCT02853292.json",
+      "source_url": "https://clinicaltrials.gov/study/NCT02853292",
+      "upstream_last_updated": "2022-06-06",
+      "sha256": "bfb808fc2d64c5606ce0634741b706134a4601caf642f19fde4b30cd5ad54c5a"
+    },
+    {
+      "nct_id": "NCT04082598",
+      "registry_identifier": "clinicaltrials-api-sample-2026-09-20",
+      "local_path": "ClinicalTrials/NCT04082598.json",
+      "source_url": "https://clinicaltrials.gov/study/NCT04082598",
+      "upstream_last_updated": "2020-03-11",
+      "sha256": "2406f65438d5f9578cf0e20686c5b32a4ffb90702e9e036df27f4fbadcced4c8"
+    },
+    {
+      "nct_id": "NCT05165212",
+      "registry_identifier": "clinicaltrials-api-sample-2026-09-20",
+      "local_path": "ClinicalTrials/NCT05165212.json",
+      "source_url": "https://clinicaltrials.gov/study/NCT05165212",
+      "upstream_last_updated": "2023-10-18",
+      "sha256": "a504c1cbb8a7b98b66a5028f582bf17891fc652d12e14e3ded0676a67ce1e730"
+    }
+  ]
+}
