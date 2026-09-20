@@ -1,0 +1,39 @@
+from datetime import date
+
+from fastapi.testclient import TestClient
+import pytest
+
+from app.db.database import SqlAlchemyDatabase
+from app.ingestion.service import import_markdown_document
+from app.main import create_app
+from test_document_import_service import import_command
+
+
+@pytest.mark.asyncio
+async def test_evaluation_api_returns_persisted_run_and_markdown_report(database_engine, test_database_url):
+    await import_markdown_document(database_engine, import_command("2023.06.md", "2023.06", date(2023, 6, 1)))
+    await import_markdown_document(database_engine, import_command("2024.03.md", "2024.03", date(2024, 3, 1)))
+
+    with TestClient(create_app(database=SqlAlchemyDatabase(test_database_url))) as client:
+        created = client.post("/api/evaluations/runs", json={"dataset_name": "demo-baseline", "dataset_version": "v1"})
+        assert created.status_code == 201
+        payload = created.json()
+        assert payload["dataset_scope"] == "demo-baseline"
+        assert payload["status"] == "succeeded"
+        assert payload["summary_metrics"]["case_count"] == 6
+
+        detail = client.get(f"/api/evaluations/runs/{payload['id']}")
+        report = client.get(f"/api/evaluations/runs/{payload['id']}/report")
+
+    assert detail.status_code == 200
+    assert len(detail.json()["results"]) == 6
+    assert report.status_code == 200
+    assert "not clinical validation" in report.text
+
+
+@pytest.mark.asyncio
+async def test_evaluation_api_rejects_unknown_dataset(database_engine, test_database_url):
+    with TestClient(create_app(database=SqlAlchemyDatabase(test_database_url))) as client:
+        response = client.post("/api/evaluations/runs", json={"dataset_name": "unknown", "dataset_version": "v1"})
+
+    assert response.status_code == 422

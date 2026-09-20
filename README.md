@@ -53,6 +53,28 @@ The retrieval paths are intentionally limited: this is not a clinical decision e
 
 The initial composer is deliberately deterministic (`evidence-bound-composer-v1`) instead of an unverified external generation provider. Each answer audit records the safety decision, retrieval configuration, selected citation IDs, citation-validation result, latency, and model configuration in `query_audits`. A question explicitly comparing multiple versions returns `conflicting_sources`: matching source versions are displayed by version and effective date, without being merged into a medical recommendation.
 
+## Evaluation Baseline
+
+The repository contains `apps/api/fixtures/evaluation/demo-baseline-v1.json`, a versioned six-case regression dataset covering fact retrieval, terminology retrieval, multi-evidence retrieval, no-answer handling, version differences, and out-of-scope requests. Its source fixtures are fictional and deliberately small. Every run is marked `demo-baseline` and `not_for_clinical_validation`; it verifies product behavior and retrieval regressions, not clinical quality or medical validity.
+
+Create a run after importing both fictional versions:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/api/evaluations/runs -Method Post -ContentType application/json -Body '{"dataset_name":"demo-baseline","dataset_version":"v1","strategy":"keyword"}'
+```
+
+The response returns a persisted run ID. Inspect all per-case results with `GET /api/evaluations/runs/{run_id}` and retrieve an archive-friendly Markdown report with `GET /api/evaluations/runs/{run_id}/report`. A run captures its dataset/version/scope, strategy, index selection, code revision, per-case returned citation IDs, status outcomes, latency, cost, and aggregate metrics. Evaluation requests intentionally do not write to `query_audits`, which remains the audit trail for user requests.
+
+The report includes `Recall@K`, MRR, nDCG@K, citation precision and coverage, answer-status accuracy, refusal accuracy, P50/P95 latency, and cost. Citation rank metrics exclude no-answer and out-of-scope cases; those cases contribute to status/refusal accuracy instead. The CLI offers the keyword baseline locally:
+
+```powershell
+uv run --project apps/api python -m app.evaluation.cli --strategy keyword
+```
+
+`rrf` is available only through the evaluation API as an explicit experiment combining keyword and vector rankings with `rrf_k=60`; it does not change the default user-facing keyword strategy. It requires a configured embedding provider and a compatible published vector snapshot. Cross-Encoder reranking remains deferred until a trusted model, Chinese-language validation set, deployment method, latency budget, and cost envelope are chosen. PostgreSQL full-text search is also deferred: the current corpus is Chinese and has no validated tokenizer/segmentation design, so it would be misleading to treat the default PostgreSQL English FTS behavior as a quality benchmark.
+
+The current decision is therefore to retain `keyword` as the default MVP retrieval strategy. It is observable, low-cost, and sufficient for the fictional regression baseline; a real production default requires an authorized, human-annotated clinical evaluation set (50-100 or more cases), representative source coverage, and side-by-side experiments under the same frozen index and metadata filters.
+
 ## Vector Index Publication
 
 Configure `EMBEDDING_API_KEY` only in the local `.env` file or runtime environment. The key is never stored in the database or repository. `POST /api/indexes/vector` accepts a unique `label` and optional published `document_version_ids`; without IDs it snapshots every currently published version. A provider failure leaves the new index marked `failed` and does not alter any published index.

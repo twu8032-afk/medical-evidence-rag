@@ -120,6 +120,7 @@ async def answer_evidence(
     request_id: str,
     strategy: RetrievalStrategy = RetrievalStrategy.KEYWORD,
     embedding_provider: EmbeddingProvider | None = None,
+    record_audit: bool = True,
 ) -> EvidenceAnswerResponse:
     """Apply safety policy, retrieve evidence, compose, validate, and audit one answer."""
     started_at = perf_counter()
@@ -132,15 +133,16 @@ async def answer_evidence(
             "safety": {"passed": False, "matched_rule": safety.rule_id},
             "citation_validation": {"passed": True, "reason": "No claims were generated."},
         }
-        await _record_answer_audit(
-            engine,
-            request_id,
-            query,
-            AnswerStatus.OUT_OF_SCOPE,
-            retrieval_config,
-            [],
-            int((perf_counter() - started_at) * 1000),
-        )
+        if record_audit:
+            await _record_answer_audit(
+                engine,
+                request_id,
+                query,
+                AnswerStatus.OUT_OF_SCOPE,
+                retrieval_config,
+                [],
+                int((perf_counter() - started_at) * 1000),
+            )
         return EvidenceAnswerResponse(
             request_id=request_id,
             query=query,
@@ -206,15 +208,16 @@ async def answer_evidence(
                 "reason": "All claims cite selected evidence.",
             }
 
-    await _record_answer_audit(
-        engine,
-        request_id,
-        query,
-        status,
-        retrieval_config,
-        retrieval.index_version_ids,
-        int((perf_counter() - started_at) * 1000),
-    )
+    if record_audit:
+        await _record_answer_audit(
+            engine,
+            request_id,
+            query,
+            status,
+            retrieval_config,
+            retrieval.index_version_ids,
+            int((perf_counter() - started_at) * 1000),
+        )
     return EvidenceAnswerResponse(
         request_id=request_id,
         query=query,
