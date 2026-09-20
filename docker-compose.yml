@@ -31,6 +31,9 @@ services:
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-4096}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-8}
       EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-30}
+      SOURCE_REGISTRY_ROOT: /source-registry
+      SOURCE_REGISTRY_MANIFEST_PATH: /source-manifests/source-registry.json
+      SOURCE_PILOT_MANIFEST_PATH: /source-pilots/clinicaltrials-v1.json
     depends_on:
       db:
         condition: service_healthy
@@ -41,6 +44,10 @@ services:
       retries: 12
     ports:
       - "8000:8000"
+    volumes:
+      - ./source/_registry:/source-registry:ro
+      - ./docs/source-registry.json:/source-manifests/source-registry.json:ro
+      - ./docs/source-pilots:/source-pilots:ro
 
   web:
     build:

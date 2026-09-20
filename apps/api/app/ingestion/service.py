@@ -24,11 +24,17 @@ from app.db.models import (
     SourceDocument,
 )
 from app.ingestion.markdown import DocumentMetadata, MarkdownIngestionError, parse_markdown_document
+from app.ingestion.clinical_trials import ClinicalTrialIngestionError, parse_clinical_trial_document
+from app.registry.pilot import PilotRecord
 
 
 PARSER_VERSION = "markdown-v1"
 CHUNKING_CONFIG = {"strategy": "markdown-paragraph", "respect_structure": True}
 EMBEDDING_CONFIG = {"provider": "none", "strategy": "keyword-baseline"}
+CLINICAL_TRIAL_LICENSE_NOTICE = (
+    "ClinicalTrials.gov structured registration record. This source is limited to approved internal verification use; "
+    "it is not clinical validation and does not constitute treatment guidance."
+)
 
 
 class DocumentImportError(ValueError):
@@ -77,8 +83,8 @@ def _token_count(text: str) -> int:
     return len(re.findall(r"\w+|[^\s\w]", text))
 
 
-def _citation_id(source_id: UUID, version_label: str, effective_date: date, page_number: int, ordinal: int) -> str:
-    return f"CIT-{source_id.hex[:12]}-{_slug(version_label)}-{effective_date:%Y%m%d}-P{page_number}-C{ordinal:03d}"
+def _citation_id(source_id: UUID, version_label: str, effective_date: date, locator: str, ordinal: int) -> str:
+    return f"CIT-{source_id.hex[:12]}-{_slug(version_label)}-{effective_date:%Y%m%d}-{locator}-C{ordinal:03d}"
 
 
 async def _mark_failed(
@@ -115,6 +121,164 @@ async def _get_or_create_source(session: AsyncSession, command: DocumentImportCo
             "The existing source document has different title or license metadata.",
         )
     return source_document
+
+
+async def import_clinical_trial_document(
+    engine: AsyncEngine,
+    pilot_record: PilotRecord,
+    source_bytes: bytes,
+) -> ImportedDocument:
+    """Import one checksum-pinned ClinicalTrials.gov pilot record transactionally."""
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    file_sha256 = sha256(source_bytes).hexdigest()
+    if file_sha256 != pilot_record.sha256:
+        raise DocumentImportError("source_checksum_mismatch", "The selected source file no longer matches its frozen pilot checksum.")
+    try:
+        parsed = parse_clinical_trial_document(source_bytes)
+    except ClinicalTrialIngestionError as error:
+        raise DocumentImportError("invalid_clinical_trial_json", str(error)) from error
+    if parsed.nct_id != pilot_record.nct_id:
+        raise DocumentImportError("source_identity_mismatch", "The selected source NCT ID does not match its frozen pilot record.")
+    if parsed.last_updated != pilot_record.upstream_last_updated:
+        raise DocumentImportError("source_version_mismatch", "The selected source update date does not match its frozen pilot record.")
+
+    manifest = {
+        "format": "clinicaltrials-json",
+        "pilot_nct_id": pilot_record.nct_id,
+        "registry_identifier": pilot_record.registry_identifier,
+        "source_file_uri": pilot_record.local_path,
+        "file_sha256": file_sha256,
+        "parser_version": "clinicaltrials-json-v1",
+        "not_for_clinical_validation": True,
+    }
+    async with session_factory.begin() as session:
+        job = IngestionJob(
+            status=IngestionStatus.RUNNING,
+            input_manifest=manifest,
+            started_at=datetime.now(timezone.utc),
+        )
+        session.add(job)
+    job_id = job.id
+
+    try:
+        async with session_factory.begin() as session:
+            command = DocumentImportCommand(
+                source_file_uri=pilot_record.local_path,
+                source_bytes=source_bytes,
+                title=parsed.title,
+                organization=parsed.organization,
+                document_type=DocumentType.CLINICAL_TRIAL_REGISTRATION,
+                source_url=pilot_record.source_url,
+                license_notice=CLINICAL_TRIAL_LICENSE_NOTICE,
+                version_label=parsed.last_updated,
+                effective_date=date.fromisoformat(parsed.last_updated),
+                publication_date=None,
+                language="en",
+            )
+            source_document = await _get_or_create_source(session, command)
+            session.add(source_document)
+            await session.flush()
+            existing = await session.scalar(
+                select(DocumentVersion.id).where(
+                    DocumentVersion.source_document_id == source_document.id,
+                    DocumentVersion.file_sha256 == file_sha256,
+                )
+            )
+            if existing is not None:
+                raise DocumentImportError(
+                    "duplicate_file",
+                    "This exact ClinicalTrials.gov source file has already been imported for the study record.",
+                )
+
+            document_version = DocumentVersion(
+                source_document_id=source_document.id,
+                version_label=parsed.last_updated,
+                effective_date=date.fromisoformat(parsed.last_updated),
+                publication_date=None,
+                language="en",
+                file_sha256=file_sha256,
+                source_file_uri=pilot_record.local_path,
+                parser_version="clinicaltrials-json-v1",
+                status=DocumentVersionStatus.PARSED,
+            )
+            session.add(document_version)
+            await session.flush()
+
+            sections: OrderedDict[tuple[str, ...], Section] = OrderedDict()
+            for parsed_chunk in parsed.chunks:
+                if parsed_chunk.section_path not in sections:
+                    section = Section(
+                        document_version_id=document_version.id,
+                        ordinal=len(sections) + 1,
+                        heading=parsed_chunk.section_path[-1],
+                        section_path=list(parsed_chunk.section_path),
+                        page_start=None,
+                        page_end=None,
+                        text="",
+                    )
+                    sections[parsed_chunk.section_path] = section
+                    session.add(section)
+            await session.flush()
+
+            for ordinal, parsed_chunk in enumerate(parsed.chunks, start=1):
+                section = sections[parsed_chunk.section_path]
+                section.text = "\n\n".join(filter(None, (section.text, parsed_chunk.text)))
+                session.add(
+                    Chunk(
+                        citation_id=_citation_id(
+                            source_document.id,
+                            parsed.last_updated,
+                            date.fromisoformat(parsed.last_updated),
+                            "F",
+                            ordinal,
+                        ),
+                        document_version_id=document_version.id,
+                        section_id=section.id,
+                        ordinal=ordinal,
+                        text=parsed_chunk.text,
+                        token_count=_token_count(parsed_chunk.text),
+                        page_start=None,
+                        page_end=None,
+                        source_locator=parsed_chunk.source_locator,
+                    )
+                )
+
+            index_version = IndexVersion(
+                label=f"keyword-{document_version.id.hex[:12]}",
+                status=IndexStatus.PUBLISHED,
+                chunking_config={"strategy": "clinicaltrials-structured-fields", "respect_structure": True},
+                embedding_config=EMBEDDING_CONFIG,
+                published_at=datetime.now(timezone.utc),
+            )
+            session.add(index_version)
+            await session.flush()
+
+            job = await session.get(IngestionJob, job_id)
+            assert job is not None
+            job.document_version_id = document_version.id
+            job.index_version_id = index_version.id
+            job.status = IngestionStatus.SUCCEEDED
+            job.finished_at = datetime.now(timezone.utc)
+            document_version.status = DocumentVersionStatus.PUBLISHED
+            return ImportedDocument(
+                ingestion_id=job_id,
+                status=job.status,
+                document_version_id=document_version.id,
+                document_version_status=document_version.status,
+                index_version_id=index_version.id,
+                chunk_count=len(parsed.chunks),
+                error_code=None,
+                error_detail=None,
+                started_at=job.started_at,
+                finished_at=job.finished_at,
+            )
+    except DocumentImportError as error:
+        await _mark_failed(session_factory, job_id, error.code, error.detail)
+        raise DocumentImportError(error.code, error.detail, job_id) from error
+    except IntegrityError as error:
+        detail = "The ClinicalTrials.gov document version conflicts with an existing immutable record."
+        await _mark_failed(session_factory, job_id, "document_version_conflict", detail)
+        raise DocumentImportError("document_version_conflict", detail, job_id) from error
 
 
 async def import_markdown_document(engine: AsyncEngine, command: DocumentImportCommand) -> ImportedDocument:
@@ -214,7 +378,7 @@ async def import_markdown_document(engine: AsyncEngine, command: DocumentImportC
                             source_document.id,
                             command.version_label,
                             command.effective_date,
-                            parsed_chunk.page_number,
+                            f"P{parsed_chunk.page_number}",
                             ordinal,
                         ),
                         document_version_id=document_version.id,

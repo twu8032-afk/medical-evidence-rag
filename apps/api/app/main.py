@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.answers import router as answers_router
+from app.api.clinical_trials import router as clinical_trials_router
 from app.api.documents import router as documents_router
 from app.api.evidence import router as evidence_router
 from app.api.evaluations import router as evaluations_router
@@ -42,6 +43,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(health_router, prefix="/api", include_in_schema=False)
     app.include_router(documents_router, prefix="/api")
+    app.include_router(clinical_trials_router, prefix="/api")
     app.include_router(answers_router, prefix="/api")
     app.include_router(evidence_router, prefix="/api")
     app.include_router(evaluations_router, prefix="/api")

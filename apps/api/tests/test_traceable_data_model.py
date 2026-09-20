@@ -55,7 +55,7 @@ async def test_migrations_create_traceable_schema(test_database_url: str, databa
         "evaluation_case_results",
         "query_audits",
     }.issubset(tables)
-    assert revision == "0008_evaluation_runs"
+    assert revision == "0009_clinical_trial_registration"
 
 
 @pytest.mark.asyncio

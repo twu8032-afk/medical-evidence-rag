@@ -1,6 +1,10 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 
 
 class Settings(BaseSettings):
@@ -17,6 +21,9 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 4096
     embedding_batch_size: int = 8
     embedding_timeout_seconds: float = 30.0
+    source_registry_root: Path = REPOSITORY_ROOT / "source" / "_registry"
+    source_registry_manifest_path: Path = REPOSITORY_ROOT / "docs" / "source-registry.json"
+    source_pilot_manifest_path: Path = REPOSITORY_ROOT / "docs" / "source-pilots" / "clinicaltrials-v1.json"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

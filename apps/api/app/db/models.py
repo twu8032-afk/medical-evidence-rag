@@ -27,6 +27,7 @@ class DocumentType(StrEnum):
     DRUG_LABEL = "drug_label"
     CLINICAL_GUIDELINE = "clinical_guideline"
     REGULATORY_NOTICE = "regulatory_notice"
+    CLINICAL_TRIAL_REGISTRATION = "clinical_trial_registration"
 
 
 class DocumentVersionStatus(StrEnum):
