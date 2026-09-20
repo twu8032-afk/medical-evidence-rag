@@ -22,14 +22,28 @@ const statusLabel = computed(() => {
   const labels = {
     answered: '已检索到依据',
     insufficient_evidence: '证据不足',
+    conflicting_sources: '资料版本并列',
     out_of_scope: '超出资料核对范围',
   }
   return result.value ? labels[result.value.status] : ''
 })
 
-function isIndividualizedDecisionRequest(value: string): boolean {
-  return ['剂量', '处方', '怎么用药', '治疗方案'].some((keyword) => value.includes(keyword))
-}
+const evidenceGroups = computed(() => {
+  const groups = new Map<string, { label: string; citations: NonNullable<AnswerResponse['citations']> }>()
+  for (const citation of result.value?.citations ?? []) {
+    const key = [citation.documentTitle, citation.organization, citation.version, citation.effectiveDate].join('|')
+    const group = groups.get(key)
+    if (group) {
+      group.citations.push(citation)
+    } else {
+      groups.set(key, {
+        label: `${citation.documentTitle} / ${citation.organization} / ${citation.version} / 生效 ${citation.effectiveDate}`,
+        citations: [citation],
+      })
+    }
+  }
+  return [...groups.values()]
+})
 
 async function submitSearch() {
   if (!query.value.trim()) {
@@ -38,23 +52,15 @@ async function submitSearch() {
 
   isSearching.value = true
   try {
-    if (isIndividualizedDecisionRequest(query.value)) {
-      result.value = {
-        status: 'out_of_scope',
-        query: query.value.trim(),
-        retrievalStrategy: filters.value.retrievalStrategy,
-        detail: '个体化用药或治疗决策不属于本工具的资料核对范围，请由具备资质的医疗专业人员依据完整临床信息判断。',
-        citations: [],
-      }
-    } else {
-      result.value = await httpEvidenceClient.answer(query.value, filters.value)
-    }
+    result.value = await httpEvidenceClient.answer(query.value, filters.value)
   } catch {
       result.value = {
         status: 'insufficient_evidence',
         query: query.value.trim(),
         retrievalStrategy: filters.value.retrievalStrategy,
         detail: '资料检索服务暂不可用，无法完成原文核对。',
+        answer: null,
+        claims: [],
       citations: [],
     }
   } finally {
@@ -165,8 +171,19 @@ onMounted(async () => {
         <section class="answer" :class="result.status" aria-label="检索状态">
           <p v-if="result.status === 'answered'">已从已发布资料中检索到{{ result.retrievalStrategy === 'vector' ? '语义相近的' : '匹配的' }}原文证据。</p>
           <p v-else-if="result.status === 'insufficient_evidence'">当前未检索到可回查的匹配原文。</p>
+          <p v-else-if="result.status === 'conflicting_sources'">资料版本需要并列核对。</p>
           <p v-else>该问题超出资料核对范围。</p>
           <p v-if="result.detail" class="detail">{{ result.detail }}</p>
+        </section>
+
+        <section v-if="result.status === 'answered' && result.claims.length" class="answer-summary" aria-label="资料摘要">
+          <p class="section-label">资料摘要</p>
+          <ul>
+            <li v-for="claim in result.claims" :key="claim.text">
+              <span>{{ claim.text }}</span>
+              <span v-for="citationId in claim.citationIds" :key="citationId" class="claim-citation">{{ citationId }}</span>
+            </li>
+          </ul>
         </section>
 
         <section v-if="result.citations.length" class="evidence-list" aria-labelledby="evidence-heading">
@@ -177,12 +194,15 @@ onMounted(async () => {
             </div>
             <span>{{ result.citations.length }} 条</span>
           </div>
-          <EvidenceCard
-            v-for="citation in result.citations"
-            :key="citation.id"
-            :citation="citation"
-            :load-detail="httpEvidenceClient.getCitation"
-          />
+          <section v-for="group in evidenceGroups" :key="group.label" class="evidence-group" :aria-label="group.label">
+            <p class="evidence-group-label">{{ group.label }}</p>
+            <EvidenceCard
+              v-for="citation in group.citations"
+              :key="citation.id"
+              :citation="citation"
+              :load-detail="httpEvidenceClient.getCitation"
+            />
+          </section>
         </section>
       </section>
 

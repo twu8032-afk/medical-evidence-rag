@@ -191,8 +191,9 @@ async def search_evidence(
     request_id: str,
     strategy: RetrievalStrategy = RetrievalStrategy.KEYWORD,
     embedding_provider: EmbeddingProvider | None = None,
+    record_audit: bool = True,
 ) -> EvidenceSearchResponse:
-    """Retrieve ranked evidence and persist an audit record for every request."""
+    """Retrieve ranked evidence, optionally recording its own audit entry."""
     started_at = perf_counter()
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
@@ -238,19 +239,20 @@ async def search_evidence(
             }
             model_config = {"provider": "none", "strategy": "keyword-baseline"}
         latency_ms = int((perf_counter() - started_at) * 1000)
-        session.add(
-            QueryAudit(
-                request_id=request_id,
-                query=query,
-                answer_status=AnswerStatus.ANSWERED if selected else AnswerStatus.INSUFFICIENT_EVIDENCE,
-                index_version_id=index_version_ids[0] if len(index_version_ids) == 1 else None,
-                retrieval_config=retrieval_config,
-                model_config=model_config,
-                latency_ms=latency_ms,
-                cost_microunits=0,
+        if record_audit:
+            session.add(
+                QueryAudit(
+                    request_id=request_id,
+                    query=query,
+                    answer_status=AnswerStatus.ANSWERED if selected else AnswerStatus.INSUFFICIENT_EVIDENCE,
+                    index_version_id=index_version_ids[0] if len(index_version_ids) == 1 else None,
+                    retrieval_config=retrieval_config,
+                    model_config=model_config,
+                    latency_ms=latency_ms,
+                    cost_microunits=0,
+                )
             )
-        )
-        await session.commit()
+            await session.commit()
 
     return EvidenceSearchResponse(
         request_id=request_id,

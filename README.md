@@ -45,7 +45,13 @@ After importing published sources, retrieve the matching original text through `
 
 Use `GET /api/citations/{citation_id}` to retrieve the cited chunk, its section context, document version, effective date, page range, source URL, and license notice. The Vue workbench calls these endpoints directly and only lets users expand context that belongs to a published source.
 
-The retrieval paths are intentionally limited: this is neither a clinical decision engine nor an answer-generation system. The vector path uses exact cosine ranking only. The configured 4096-dimensional representation cannot use a standard pgvector HNSW index, so the service does not claim ANN performance. LLM-based answering, PDF/OCR ingestion, production source acquisition, and real-file uploads remain outside this MVP closed loop.
+The retrieval paths are intentionally limited: this is not a clinical decision engine. The vector path uses exact cosine ranking only. The configured 4096-dimensional representation cannot use a standard pgvector HNSW index, so the service does not claim ANN performance. PDF/OCR ingestion, production source acquisition, and real-file uploads remain outside this MVP closed loop.
+
+## Constrained Evidence Answers
+
+`POST /api/answers` is the MVP's controlled question-answering path. It screens individualized dosing, prescribing, treatment decisions, diagnosis, and emergency triage before retrieval; these requests return `out_of_scope` without retrieving evidence. For in-scope questions, the service retrieves only published evidence, creates a deterministic source-checking summary from the selected excerpts, and validates that every displayed claim cites an ID from that same retrieval result.
+
+The initial composer is deliberately deterministic (`evidence-bound-composer-v1`) instead of an unverified external generation provider. Each answer audit records the safety decision, retrieval configuration, selected citation IDs, citation-validation result, latency, and model configuration in `query_audits`. A question explicitly comparing multiple versions returns `conflicting_sources`: matching source versions are displayed by version and effective date, without being merged into a medical recommendation.
 
 ## Vector Index Publication
 
@@ -59,9 +65,11 @@ The client is a document verification workbench for healthcare professionals. It
 
 - A published-evidence search with a stable citation, document version, effective date, section, page number, and expandable source context.
 - An insufficient-evidence response that does not claim the information is medically absent.
-- An out-of-scope response for individualized dosing or treatment decisions.
+- A constrained, citation-bound source summary for in-scope questions.
+- An out-of-scope response for individualized dosing, prescribing, diagnosis, treatment, or urgent triage requests.
+- A version-comparison state that keeps source versions separate instead of synthesizing medical advice.
 
-The client uses the real evidence and citation APIs, rather than local mock evidence. It displays retrieved original material for verification and does not turn that material into an individualized recommendation.
+The client uses the real answer, evidence, and citation APIs, rather than local mock evidence. It displays retrieved original material for verification and does not turn that material into an individualized recommendation.
 
 ## Run with Docker Compose
 

@@ -1,4 +1,4 @@
-import type { AnswerResponse, Citation, CitationDetail, EvidenceClient, RetrievalStrategy, SearchFilters } from './evidence'
+import type { AnswerResponse, AnswerStatus, Citation, CitationDetail, EvidenceClient, RetrievalStrategy, SearchFilters } from './evidence'
 
 interface ApiSearchResult {
   citation_id: string
@@ -22,6 +22,18 @@ interface ApiSearchResponse {
   results: ApiSearchResult[]
 }
 
+interface ApiAnswerClaim {
+  text: string
+  citation_ids: string[]
+}
+
+interface ApiAnswerResponse extends ApiSearchResponse {
+  status: AnswerStatus
+  detail: string
+  answer: string | null
+  claims: ApiAnswerClaim[]
+}
+
 interface ApiCitationResponse {
   citation_id: string
   text: string
@@ -31,14 +43,16 @@ interface ApiCitationResponse {
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
 
-function apiFilters(filters: SearchFilters): URLSearchParams {
-  const params = new URLSearchParams()
-  params.set('strategy', filters.retrievalStrategy)
-  if (filters.documentType !== 'all') params.set('document_type', filters.documentType)
-  if (filters.organization !== 'all') params.set('organization', filters.organization)
-  if (filters.version !== 'all') params.set('version', filters.version)
-  if (filters.effectiveDate !== 'all') params.set('effective_date', filters.effectiveDate)
-  return params
+function apiAnswerPayload(query: string, filters: SearchFilters): Record<string, string> {
+  const payload: Record<string, string> = {
+    query: query.trim(),
+    strategy: filters.retrievalStrategy,
+  }
+  if (filters.documentType !== 'all') payload.document_type = filters.documentType
+  if (filters.organization !== 'all') payload.organization = filters.organization
+  if (filters.version !== 'all') payload.version = filters.version
+  if (filters.effectiveDate !== 'all') payload.effective_date = filters.effectiveDate
+  return payload
 }
 
 function documentTypeLabel(documentType: string): string {
@@ -70,20 +84,22 @@ function citationFromApi(result: ApiSearchResult): Citation {
 
 export const httpEvidenceClient: EvidenceClient = {
   async answer(query, filters): Promise<AnswerResponse> {
-    const params = apiFilters(filters)
-    params.set('query', query.trim())
-    const response = await fetch(`${apiBaseUrl}/api/evidence/search?${params.toString()}`)
+    const response = await fetch(`${apiBaseUrl}/api/answers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(apiAnswerPayload(query, filters)),
+    })
     if (!response.ok) throw new Error('Evidence search failed')
 
-    const payload = await response.json() as ApiSearchResponse
+    const payload = await response.json() as ApiAnswerResponse
     const citations = payload.results.map(citationFromApi)
     return {
-      status: citations.length ? 'answered' : 'insufficient_evidence',
+      status: payload.status,
       query: payload.query,
       retrievalStrategy: payload.strategy,
-      detail: citations.length
-        ? '以下为匹配到的已发布资料原文，请结合适用版本和完整来源核对。'
-        : '当前已收录资料未检索到匹配原文。这不表示医学上不存在相关信息。',
+      detail: payload.detail,
+      answer: payload.answer,
+      claims: payload.claims.map((claim) => ({ text: claim.text, citationIds: claim.citation_ids })),
       citations,
     }
   },

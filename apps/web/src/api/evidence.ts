@@ -1,4 +1,4 @@
-export type AnswerStatus = 'answered' | 'insufficient_evidence' | 'out_of_scope'
+export type AnswerStatus = 'answered' | 'insufficient_evidence' | 'conflicting_sources' | 'out_of_scope'
 export type RetrievalStrategy = 'keyword' | 'vector'
 
 export interface SearchFilters {
@@ -32,11 +32,18 @@ export interface CitationDetail {
   licenseNotice: string
 }
 
+export interface AnswerClaim {
+  text: string
+  citationIds: string[]
+}
+
 export interface AnswerResponse {
   status: AnswerStatus
   query: string
   retrievalStrategy: RetrievalStrategy
   detail?: string
+  answer: string | null
+  claims: AnswerClaim[]
   citations: Citation[]
 }
 

@@ -36,6 +36,7 @@ test('searches published evidence and expands the database citation context', as
   await page.getByRole('button', { name: '核对资料' }).click()
 
   await expect(page.getByText('已检索到依据')).toBeVisible()
+  await expect(page.getByLabel('资料摘要')).toContainText('资料原文指出')
   await expect(page.getByText('4.3 禁忌症，第 12 页')).toBeVisible()
   await page.getByRole('button', { name: '查看原文上下文' }).click()
   await expect(page.getByTestId('citation-context')).toContainText('严重超敏反应')
@@ -51,6 +52,15 @@ test('blocks individualized dosing as outside the evidence-checking scope', asyn
   await page.getByRole('button', { name: '个体化剂量' }).click()
 
   await expect(page.getByText('超出资料核对范围', { exact: true })).toBeVisible()
-  await expect(page.getByText('由具备资质的医疗专业人员依据完整临床信息判断')).toBeVisible()
+  await expect(page.getByText('不属于资料核对工具的回答范围')).toBeVisible()
   await expect(page.getByRole('heading', { name: '原文证据' })).not.toBeVisible()
+})
+
+test('displays version differences without merging them into a recommendation', async ({ page }) => {
+  await page.getByRole('button', { name: '版本差异' }).click()
+
+  await expect(page.getByText('资料版本并列', { exact: true })).toBeVisible()
+  await expect(page.getByText('不合并为单一医学建议')).toBeVisible()
+  await expect(page.getByLabel('资料摘要')).not.toBeVisible()
+  await expect(page.getByRole('heading', { name: '原文证据' })).toBeVisible()
 })

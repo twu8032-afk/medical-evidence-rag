@@ -278,6 +278,34 @@ h2 {
   border-color: #a83b60;
 }
 
+.answer-summary {
+  border-top: 1px solid #d8e0e1;
+  margin-top: 22px;
+  padding-top: 20px;
+}
+
+.answer-summary ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.answer-summary li {
+  color: #34434d;
+  font-size: 14px;
+  padding-left: 2px;
+}
+
+.claim-citation {
+  color: #05665e;
+  display: inline-block;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  margin: 5px 0 0 8px;
+}
+
 .evidence-list {
   border-top: 1px solid #d8e0e1;
   margin-top: 28px;
@@ -287,6 +315,19 @@ h2 {
 .evidence-heading > span {
   color: #52606d;
   font-size: 14px;
+}
+
+.evidence-group + .evidence-group {
+  border-top: 1px solid #e1e7e8;
+  margin-top: 22px;
+  padding-top: 18px;
+}
+
+.evidence-group-label {
+  color: #52606d;
+  font-size: 13px;
+  font-weight: 700;
+  margin: 16px 0 0;
 }
 
 .evidence-card {

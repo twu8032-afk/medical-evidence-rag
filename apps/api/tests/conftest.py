@@ -61,19 +61,25 @@ def test_database_url() -> str:
 @pytest.fixture
 async def database_engine(test_database_url: str):
     engine = create_async_engine(test_database_url)
-    async with engine.begin() as connection:
-        for table in (
-            "query_audits",
-            "evaluation_cases",
-            "ingestion_jobs",
-            "chunk_embeddings",
-            "index_document_versions",
-            "chunks",
-            "sections",
-            "document_versions",
-            "source_documents",
-            "index_versions",
-        ):
-            await connection.execute(text(f"TRUNCATE TABLE {table} CASCADE"))
-    yield engine
-    await engine.dispose()
+    async def truncate_tables() -> None:
+        async with engine.begin() as connection:
+            for table in (
+                "query_audits",
+                "evaluation_cases",
+                "ingestion_jobs",
+                "chunk_embeddings",
+                "index_document_versions",
+                "chunks",
+                "sections",
+                "document_versions",
+                "source_documents",
+                "index_versions",
+            ):
+                await connection.execute(text(f"TRUNCATE TABLE {table} CASCADE"))
+
+    await truncate_tables()
+    try:
+        yield engine
+    finally:
+        await truncate_tables()
+        await engine.dispose()
