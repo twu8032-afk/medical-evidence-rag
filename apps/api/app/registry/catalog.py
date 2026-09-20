@@ -6,7 +6,9 @@ import json
 from pathlib import Path, PurePosixPath
 
 
-REGISTRY_ROOT = Path(__file__).resolve().parents[4] / "source" / "_registry"
+API_ROOT = Path(__file__).resolve().parents[2]
+REPOSITORY_ROOT = API_ROOT.parents[1] if API_ROOT.parent.name == "apps" else API_ROOT
+REGISTRY_ROOT = REPOSITORY_ROOT / "source" / "_registry"
 APPROVED_FOR_INTERNAL_RESEARCH = "approved_for_internal_research"
 PENDING_LICENSE_REVIEW = "pending_license_review"
 NOT_APPROVED = "not_approved"
