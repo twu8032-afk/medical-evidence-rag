@@ -7,3 +7,6 @@ dist/
 playwright-report/
 test-results/
 *.egg-info/
+.idea/
+embedding api.txt
+source/_registry/
