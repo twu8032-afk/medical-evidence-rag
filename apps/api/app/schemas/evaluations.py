@@ -26,6 +26,7 @@ class EvaluationRunResponse(BaseModel):
     case_count: int
     retrieval_config: dict[str, object]
     model_configuration: dict[str, object] = Field(serialization_alias="model_config")
+    dataset_governance: dict[str, object]
     code_revision: str | None
     summary_metrics: dict[str, object] | None
     started_at: datetime

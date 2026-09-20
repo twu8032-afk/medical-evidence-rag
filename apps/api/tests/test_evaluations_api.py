@@ -21,6 +21,8 @@ async def test_evaluation_api_returns_persisted_run_and_markdown_report(database
         assert payload["dataset_scope"] == "demo-baseline"
         assert payload["status"] == "succeeded"
         assert payload["summary_metrics"]["case_count"] == 6
+        assert payload["dataset_governance"]["annotation_version"] == "demo-baseline-v1"
+        assert payload["dataset_governance"]["not_for_clinical_validation"] is True
 
         detail = client.get(f"/api/evaluations/runs/{payload['id']}")
         report = client.get(f"/api/evaluations/runs/{payload['id']}/report")
@@ -29,6 +31,7 @@ async def test_evaluation_api_returns_persisted_run_and_markdown_report(database
     assert len(detail.json()["results"]) == 6
     assert report.status_code == 200
     assert "not clinical validation" in report.text
+    assert "Annotation version: `demo-baseline-v1`" in report.text
 
 
 @pytest.mark.asyncio

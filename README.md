@@ -57,6 +57,8 @@ The initial composer is deliberately deterministic (`evidence-bound-composer-v1`
 
 The repository contains `apps/api/fixtures/evaluation/demo-baseline-v1.json`, a versioned six-case regression dataset covering fact retrieval, terminology retrieval, multi-evidence retrieval, no-answer handling, version differences, and out-of-scope requests. Its source fixtures are fictional and deliberately small. Every run is marked `demo-baseline` and `not_for_clinical_validation`; it verifies product behavior and retrieval regressions, not clinical quality or medical validity.
 
+Before creating a real-source pilot dataset, follow the [authorized-source evaluation annotation protocol](docs/evaluation-annotation-protocol.md). It keeps source snapshots, independent human review, and clinical-validation boundaries explicit.
+
 Create a run after importing both fictional versions:
 
 ```powershell

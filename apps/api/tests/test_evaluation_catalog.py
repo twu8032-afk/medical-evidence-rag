@@ -74,3 +74,82 @@ def test_dataset_rejects_ungraded_or_malformed_evidence_selector(tmp_path):
 
     with pytest.raises(EvaluationDatasetError, match="evidence_selectors"):
         load_dataset(path)
+
+
+def authorized_source_manifest() -> dict[str, object]:
+    return {
+        "name": "authorized-source-pilot",
+        "version": "v1",
+        "scope": "authorized-source-evaluation",
+        "annotation_version": "authorized-source-pilot-v1",
+        "annotation_protocol_version": "v1",
+        "not_for_clinical_validation": True,
+        "source_snapshot": {
+            "registry_schema_version": "v1",
+            "registry_sha256": "a" * 64,
+            "source_identifiers": ["clinicaltrials-api-sample-2026-09-20"],
+        },
+        "quality_gate": {"minimum_case_count": 1, "required_categories": ["term_retrieval"]},
+        "cases": [
+            {
+                "category": "term_retrieval",
+                "question": "What condition does the registry record cover?",
+                "expected_status": "answered",
+                "expected_answer": "The record identifies erysipelas as the condition.",
+                "evidence_selectors": [
+                    {
+                        "version": "2014-02-07",
+                        "section": "Conditions",
+                        "source_locator": {"module": "conditionsModule", "field": "conditions"},
+                        "grade": 3,
+                    }
+                ],
+                "filters": {"document_type": "clinical_trial_registration"},
+                "notes": "Registry record verification only; not a treatment recommendation.",
+                "annotator_id": "annotator-001",
+                "reviewer_id": "reviewer-001",
+                "reviewed_on": "2026-09-20",
+                "review_status": "approved",
+            }
+        ],
+    }
+
+
+def test_authorized_source_dataset_requires_frozen_provenance_and_independent_review(tmp_path):
+    path = tmp_path / "authorized.json"
+    path.write_text(json.dumps(authorized_source_manifest()), encoding="utf-8")
+
+    dataset = load_dataset(path)
+
+    assert dataset.scope == "authorized-source-evaluation"
+    assert dataset.not_for_clinical_validation is True
+    assert dataset.source_snapshot["source_identifiers"] == ["clinicaltrials-api-sample-2026-09-20"]
+    assert dataset.cases[0].review_status == "approved"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("source_snapshot", None, "source_snapshot"),
+        ("quality_gate", None, "quality_gate"),
+        ("not_for_clinical_validation", False, "forbid clinical validation"),
+    ],
+)
+def test_authorized_source_dataset_rejects_missing_governance_fields(tmp_path, field, value, message):
+    manifest = authorized_source_manifest()
+    manifest[field] = value
+    path = tmp_path / "invalid-authorized.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(EvaluationDatasetError, match=message):
+        load_dataset(path)
+
+
+def test_authorized_source_dataset_rejects_self_review(tmp_path):
+    manifest = authorized_source_manifest()
+    manifest["cases"][0]["reviewer_id"] = "annotator-001"
+    path = tmp_path / "self-review.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(EvaluationDatasetError, match="independent reviewer"):
+        load_dataset(path)

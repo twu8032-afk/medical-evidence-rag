@@ -230,6 +230,10 @@ class EvaluationCase(Base):
     filters: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     annotation_version: Mapped[str] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
+    annotator_id: Mapped[str | None] = mapped_column(String(100))
+    reviewer_id: Mapped[str | None] = mapped_column(String(100))
+    reviewed_on: Mapped[date | None] = mapped_column(Date)
+    review_status: Mapped[str | None] = mapped_column(String(30))
 
 
 class EvaluationRun(Base):
@@ -243,6 +247,7 @@ class EvaluationRun(Base):
     index_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"))
     retrieval_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     model_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    dataset_governance: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     code_revision: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(30))
     case_count: Mapped[int] = mapped_column(Integer)

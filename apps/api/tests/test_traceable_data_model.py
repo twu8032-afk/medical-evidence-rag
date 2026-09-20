@@ -1,9 +1,22 @@
 from uuid import uuid4
+import importlib.util
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+
+def test_migration_revision_identifiers_fit_alembic_version_column():
+    migrations_root = Path(__file__).resolve().parents[1] / "app" / "db" / "migrations" / "versions"
+    for path in migrations_root.glob("*.py"):
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        assert len(module.revision) <= 32
 
 
 async def create_source_and_version(engine: AsyncEngine, *, file_hash: str = "a" * 64) -> tuple[str, str]:
@@ -55,7 +68,7 @@ async def test_migrations_create_traceable_schema(test_database_url: str, databa
         "evaluation_case_results",
         "query_audits",
     }.issubset(tables)
-    assert revision == "0009_clinical_trial_registration"
+    assert revision == "0010_eval_dataset_governance"
 
 
 @pytest.mark.asyncio

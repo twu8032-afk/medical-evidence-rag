@@ -46,6 +46,7 @@ def _run_response(run: EvaluationRun) -> EvaluationRunResponse:
         case_count=run.case_count,
         retrieval_config=run.retrieval_config,
         model_configuration=run.model_config,
+        dataset_governance=run.dataset_governance,
         code_revision=run.code_revision,
         summary_metrics=run.summary_metrics,
         started_at=run.started_at,
@@ -125,6 +126,9 @@ async def get_evaluation_report(run_id: UUID, request: Request) -> PlainTextResp
         f"- Status: `{run.status}`",
         f"- Cases: `{run.case_count}`",
         f"- Code revision: `{run.code_revision or 'unavailable'}`",
+        f"- Annotation version: `{run.dataset_governance.get('annotation_version')}`",
+        f"- Annotation protocol: `{run.dataset_governance.get('annotation_protocol_version')}`",
+        f"- Not for clinical validation: `{run.dataset_governance.get('not_for_clinical_validation')}`",
         "",
         "## Metrics",
         "",
@@ -143,6 +147,9 @@ async def get_evaluation_report(run_id: UUID, request: Request) -> PlainTextResp
         "average_cost_microunits",
     ):
         lines.append(f"- {key}: `{metrics.get(key)}`")
+    source_snapshot = run.dataset_governance.get("source_snapshot")
+    if source_snapshot is not None:
+        lines.extend(["", "## Source Snapshot", "", f"```json\n{source_snapshot}\n```"])
     lines.extend(["", "## Limitations", ""])
     lines.extend(f"- {limitation}" for limitation in metrics.get("limitations", []))
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+import json
 from time import perf_counter
 from uuid import UUID, uuid4
 
@@ -48,12 +49,30 @@ class EvaluationRunCommand:
     code_revision: str | None = None
 
 
-async def _citation_mapping(engine: AsyncEngine, dataset: EvaluationDataset) -> dict[tuple[str, str, int], str]:
+def _dataset_governance(dataset: EvaluationDataset) -> dict[str, object]:
+    return {
+        "annotation_version": dataset.annotation_version,
+        "annotation_protocol_version": dataset.annotation_protocol_version,
+        "not_for_clinical_validation": dataset.not_for_clinical_validation,
+        "source_snapshot": dataset.source_snapshot,
+        "quality_gate": dataset.quality_gate,
+    }
+
+
+def _selector_key(selector: dict[str, object]) -> tuple[str, str, str]:
+    version = str(selector["version"])
+    section = str(selector["section"])
+    if "page" in selector:
+        return version, section, f"page:{selector['page']}"
+    return version, section, f"locator:{json.dumps(selector['source_locator'], sort_keys=True)}"
+
+
+async def _citation_mapping(engine: AsyncEngine, dataset: EvaluationDataset) -> dict[tuple[str, str, str], str]:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
         rows = (
             await session.execute(
-                select(DocumentVersion.version_label, Section.heading, Chunk.page_start, Chunk.citation_id)
+                select(DocumentVersion.version_label, Section.heading, Chunk.page_start, Chunk.source_locator, Chunk.citation_id)
                 .join(Section, Chunk.section_id == Section.id)
                 .where(
                     DocumentVersion.id == Chunk.document_version_id,
@@ -61,18 +80,22 @@ async def _citation_mapping(engine: AsyncEngine, dataset: EvaluationDataset) -> 
                 )
             )
         ).all()
-    mapping: dict[tuple[str, str, int], str] = {}
-    for version, heading, page, citation_id in rows:
+    mapping: dict[tuple[str, str, str], str] = {}
+    for version, heading, page, source_locator, citation_id in rows:
         if page is not None:
-            mapping[(version, heading, page)] = citation_id
+            mapping[(version, heading, f"page:{page}")] = citation_id
+        if source_locator:
+            mapping[(version, heading, f"locator:{json.dumps(source_locator, sort_keys=True)}")] = citation_id
     return mapping
 
 
-def _case_evidence(case: EvaluationDatasetCase, mapping: dict[tuple[str, str, int], str]) -> tuple[list[str], dict[str, int]]:
+def _case_evidence(
+    case: EvaluationDatasetCase, mapping: dict[tuple[str, str, str], str]
+) -> tuple[list[str], dict[str, int]]:
     citation_ids: list[str] = []
     grades: dict[str, int] = {}
     for selector in case.evidence_selectors:
-        key = (str(selector["version"]), str(selector["section"]), int(selector["page"]))
+        key = _selector_key(selector)
         citation_id = mapping.get(key)
         if citation_id is None:
             raise EvaluationRunError(f"Published evidence cannot satisfy selector {key!r}.")
@@ -148,6 +171,7 @@ async def run_evaluation(
             **({"strategy": "rrf-keyword-vector-v1", "rrf_k": 60} if command.strategy == "rrf" else {}),
         },
         model_config=MODEL_CONFIG,
+        dataset_governance=_dataset_governance(command.dataset),
         code_revision=command.code_revision,
         status="running",
         case_count=len(command.dataset.cases),
@@ -179,6 +203,10 @@ async def run_evaluation(
                     filters=dataset_case.filters,
                     annotation_version=command.dataset.annotation_version,
                     notes=dataset_case.notes,
+                    annotator_id=dataset_case.annotator_id,
+                    reviewer_id=dataset_case.reviewer_id,
+                    reviewed_on=dataset_case.reviewed_on,
+                    review_status=dataset_case.review_status,
                     )
                 )
 
@@ -284,9 +312,11 @@ async def run_evaluation(
     summary = aggregate_metrics(case_metrics)
     summary["by_category"] = {category: aggregate_metrics(metrics) for category, metrics in category_metrics.items()}
     summary["limitations"] = [
-        "This run uses fictional demo fixtures and is not clinical validation.",
+        "This evaluation is not clinical validation and must not be used for diagnosis, treatment, or efficacy claims.",
         "Cross-encoder reranking and Chinese full-text search are not evaluated in this baseline.",
     ]
+    if command.dataset.scope == "demo-baseline":
+        summary["limitations"].insert(0, "This run uses fictional demo fixtures and is not clinical validation.")
     async with session_factory.begin() as session:
         persisted_run = await session.get(EvaluationRun, run.id)
         assert persisted_run is not None

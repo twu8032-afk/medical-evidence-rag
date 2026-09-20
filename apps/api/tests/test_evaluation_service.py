@@ -6,11 +6,25 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.db.models import AnswerStatus, EvaluationCaseResult, EvaluationRun, QueryAudit, RetrievalStrategy
 from app.evaluation.catalog import load_fixture_dataset
-from app.evaluation.service import EvaluationRunCommand, run_evaluation
+from app.evaluation.service import EvaluationRunCommand, _selector_key, run_evaluation
 from app.indexing.service import IndexBuildCommand, build_vector_index
 from app.ingestion.service import import_markdown_document
 from test_document_import_service import import_command
 from test_vector_index_service import FakeEmbeddingProvider
+
+
+def test_structured_source_selector_uses_stable_locator_key():
+    selector = {
+        "version": "2014-02-07",
+        "section": "Conditions",
+        "source_locator": {"module": "conditionsModule", "field": "conditions"},
+    }
+
+    assert _selector_key(selector) == (
+        "2014-02-07",
+        "Conditions",
+        'locator:{"field": "conditions", "module": "conditionsModule"}',
+    )
 
 
 @pytest.mark.asyncio
@@ -29,6 +43,13 @@ async def test_evaluation_run_persists_reproducible_results_without_query_audits
     assert run.summary_metrics["case_count"] == 6
     assert run.summary_metrics["limitations"]
     assert run.summary_metrics["by_category"]["out_of_scope"]["refusal_accuracy"] == 1.0
+    assert run.dataset_governance == {
+        "annotation_version": "demo-baseline-v1",
+        "annotation_protocol_version": None,
+        "not_for_clinical_validation": True,
+        "source_snapshot": None,
+        "quality_gate": None,
+    }
 
     session_factory = async_sessionmaker(database_engine)
     async with session_factory() as session:
