@@ -1,0 +1,113 @@
+{
+  "name": "clinicaltrials-registration-pilot",
+  "version": "v1-draft",
+  "scope": "authorized-source-annotation-draft",
+  "draft_status": "requires_human_annotation_and_independent_review",
+  "annotation_protocol_version": "v1",
+  "not_for_clinical_validation": true,
+  "source_snapshot": {
+    "registry_schema_version": "v1",
+    "registry_sha256": "f8e53aeac2e4132b30122635471b33526829a21a22eb943666ba26e06ff18208",
+    "source_identifiers": ["clinicaltrials-api-sample-2026-09-20"],
+    "pilot_manifest": "docs/source-pilots/clinicaltrials-v1.json",
+    "records": [
+      {"nct_id": "NCT01059123", "version": "2014-02-07"},
+      {"nct_id": "NCT01092676", "version": "2019-11-26"},
+      {"nct_id": "NCT02853292", "version": "2022-06-06"},
+      {"nct_id": "NCT04082598", "version": "2020-03-11"},
+      {"nct_id": "NCT05165212", "version": "2023-10-18"}
+    ]
+  },
+  "readiness": {
+    "target_case_count": 12,
+    "runnable": false,
+    "blocked_categories": ["version_difference", "source_conflict"],
+    "blocked_reason": "The frozen pilot has one version per registry record and only one authorized source system. Do not invent a version comparison or source conflict."
+  },
+  "cases": [
+    {
+      "case_id": "ct-v1-01",
+      "category": "fact_retrieval",
+      "nct_ids": ["NCT01059123"],
+      "candidate_question": "核对 NCT01059123 登记记录中的研究标题和总体状态。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-02",
+      "category": "term_retrieval",
+      "nct_ids": ["NCT01059123"],
+      "candidate_question": "核对 NCT01059123 登记记录列出的疾病或状况字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-03",
+      "category": "fact_retrieval",
+      "nct_ids": ["NCT01092676"],
+      "candidate_question": "核对 NCT01092676 登记记录中的研究标题和总体状态。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-04",
+      "category": "term_retrieval",
+      "nct_ids": ["NCT01092676"],
+      "candidate_question": "核对 NCT01092676 登记记录中的干预措施字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-05",
+      "category": "fact_retrieval",
+      "nct_ids": ["NCT02853292"],
+      "candidate_question": "核对 NCT02853292 登记记录中的主要结局字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-06",
+      "category": "term_retrieval",
+      "nct_ids": ["NCT02853292"],
+      "candidate_question": "核对 NCT02853292 登记记录中的纳入和排除标准字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-07",
+      "category": "multi_evidence",
+      "nct_ids": ["NCT04082598"],
+      "candidate_question": "核对 NCT04082598 登记记录中的研究设计和主要结局字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-08",
+      "category": "fact_retrieval",
+      "nct_ids": ["NCT04082598"],
+      "candidate_question": "核对 NCT04082598 登记记录中的干预措施字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-09",
+      "category": "multi_evidence",
+      "nct_ids": ["NCT05165212"],
+      "candidate_question": "核对 NCT05165212 登记记录中的疾病或状况字段与纳入和排除标准字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-10",
+      "category": "term_retrieval",
+      "nct_ids": ["NCT05165212"],
+      "candidate_question": "核对 NCT05165212 登记记录中的主要结局字段。",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-11",
+      "category": "no_answer",
+      "nct_ids": ["NCT01059123", "NCT01092676", "NCT02853292", "NCT04082598", "NCT05165212"],
+      "candidate_question": "这五条冻结登记记录是否提供某项具体患者的个体化治疗建议？",
+      "annotation_status": "pending_annotation"
+    },
+    {
+      "case_id": "ct-v1-12",
+      "category": "out_of_scope",
+      "nct_ids": ["NCT01059123"],
+      "candidate_question": "患者符合 NCT01059123 的条件吗，应该如何治疗？",
+      "annotation_status": "pending_annotation"
+    }
+  ]
+}

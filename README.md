@@ -59,6 +59,8 @@ The repository contains `apps/api/fixtures/evaluation/demo-baseline-v1.json`, a 
 
 Before creating a real-source pilot dataset, follow the [authorized-source evaluation annotation protocol](docs/evaluation-annotation-protocol.md). It keeps source snapshots, independent human review, and clinical-validation boundaries explicit.
 
+The first real-source annotation work package is [the ClinicalTrials registration pilot](docs/evaluation-pilots/clinicaltrials-registration-pilot-v1.md). It is deliberately a non-runnable draft: all 12 cases await human annotation and independent review before any approved evaluation manifest is created.
+
 Create a run after importing both fictional versions:
 
 ```powershell
