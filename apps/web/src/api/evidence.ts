@@ -1,6 +1,8 @@
 export type AnswerStatus = 'answered' | 'insufficient_evidence' | 'out_of_scope'
+export type RetrievalStrategy = 'keyword' | 'vector'
 
 export interface SearchFilters {
+  retrievalStrategy: RetrievalStrategy
   documentType: 'all' | string
   organization: 'all' | string
   version: 'all' | string
@@ -33,6 +35,7 @@ export interface CitationDetail {
 export interface AnswerResponse {
   status: AnswerStatus
   query: string
+  retrievalStrategy: RetrievalStrategy
   detail?: string
   citations: Citation[]
 }

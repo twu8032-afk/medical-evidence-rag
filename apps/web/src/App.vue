@@ -8,6 +8,7 @@ import { httpEvidenceClient } from './api/httpEvidenceClient'
 
 const query = ref('阿尔法宁片有哪些禁忌症？')
 const filters = ref<SearchFilters>({
+  retrievalStrategy: 'keyword',
   documentType: 'all',
   organization: 'all',
   version: 'all',
@@ -41,6 +42,7 @@ async function submitSearch() {
       result.value = {
         status: 'out_of_scope',
         query: query.value.trim(),
+        retrievalStrategy: filters.value.retrievalStrategy,
         detail: '个体化用药或治疗决策不属于本工具的资料核对范围，请由具备资质的医疗专业人员依据完整临床信息判断。',
         citations: [],
       }
@@ -48,10 +50,11 @@ async function submitSearch() {
       result.value = await httpEvidenceClient.answer(query.value, filters.value)
     }
   } catch {
-    result.value = {
-      status: 'insufficient_evidence',
-      query: query.value.trim(),
-      detail: '资料检索服务暂不可用，无法完成原文核对。',
+      result.value = {
+        status: 'insufficient_evidence',
+        query: query.value.trim(),
+        retrievalStrategy: filters.value.retrievalStrategy,
+        detail: '资料检索服务暂不可用，无法完成原文核对。',
       citations: [],
     }
   } finally {
@@ -100,6 +103,13 @@ onMounted(async () => {
         </div>
 
         <div class="filters" aria-label="资料筛选">
+          <label>
+            检索方式
+            <select v-model="filters.retrievalStrategy" name="retrieval-strategy">
+              <option value="keyword">关键词核对</option>
+              <option value="vector">语义核对</option>
+            </select>
+          </label>
           <label>
             资料类型
             <select v-model="filters.documentType">
@@ -153,7 +163,7 @@ onMounted(async () => {
         </div>
 
         <section class="answer" :class="result.status" aria-label="检索状态">
-          <p v-if="result.status === 'answered'">已从已发布资料中检索到匹配的原文证据。</p>
+          <p v-if="result.status === 'answered'">已从已发布资料中检索到{{ result.retrievalStrategy === 'vector' ? '语义相近的' : '匹配的' }}原文证据。</p>
           <p v-else-if="result.status === 'insufficient_evidence'">当前未检索到可回查的匹配原文。</p>
           <p v-else>该问题超出资料核对范围。</p>
           <p v-if="result.detail" class="detail">{{ result.detail }}</p>

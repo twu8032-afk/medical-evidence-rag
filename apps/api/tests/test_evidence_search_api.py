@@ -41,6 +41,7 @@ def test_search_returns_published_evidence_and_version_filters(database_engine, 
     payload = response.json()
     assert response.headers["X-Request-ID"] == "search-2023"
     assert payload["request_id"] == "search-2023"
+    assert payload["strategy"] == "keyword"
     assert payload["total_candidates"] == 1
     assert [result["version"] for result in payload["results"]] == ["2023.06"]
     assert payload["results"][0]["page_start"] == 18

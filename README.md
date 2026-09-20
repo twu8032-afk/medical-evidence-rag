@@ -41,17 +41,17 @@ Then query the returned task through `GET /api/ingestions/{ingestion_id}`. This 
 
 ## Evidence Retrieval
 
-After importing published sources, retrieve the matching original text through `GET /api/evidence/search`. It accepts `query` plus optional `document_type`, `organization`, `version`, `effective_date`, and `limit` (1-20) filters. The current baseline first filters rows in PostgreSQL, then ranks candidate chunks using observable keyword matches. It returns scores, matched terms, source metadata, and the exact citation ID; it does not generate a medical conclusion.
+After importing published sources, retrieve the matching original text through `GET /api/evidence/search`. It accepts `query` plus optional `document_type`, `organization`, `version`, `effective_date`, and `limit` (1-20) filters. The default `strategy=keyword` first filters rows in PostgreSQL, then ranks candidate chunks using observable keyword matches. `strategy=vector` uses a complete published vector-index snapshot, embeds the query with the exact provider/model/dimension configuration recorded for that snapshot, applies the same metadata filters, and ranks the remaining chunks by exact cosine distance. An optional `index_version_id` selects one specific published snapshot. Both modes return scores, source metadata, and the exact citation ID; neither generates a medical conclusion.
 
 Use `GET /api/citations/{citation_id}` to retrieve the cited chunk, its section context, document version, effective date, page range, source URL, and license notice. The Vue workbench calls these endpoints directly and only lets users expand context that belongs to a published source.
 
-The current keyword baseline is intentionally limited: it is neither semantic retrieval nor a clinical decision engine. This release can separately build and publish auditable 4096-dimensional embedding snapshots through `POST /api/indexes/vector`; it does not yet use them to rank search results. LLM-based answering, vector ranking, PDF/OCR ingestion, production source acquisition, and real-file uploads remain outside this MVP closed loop.
+The retrieval paths are intentionally limited: this is neither a clinical decision engine nor an answer-generation system. The vector path uses exact cosine ranking only. The configured 4096-dimensional representation cannot use a standard pgvector HNSW index, so the service does not claim ANN performance. LLM-based answering, PDF/OCR ingestion, production source acquisition, and real-file uploads remain outside this MVP closed loop.
 
 ## Vector Index Publication
 
 Configure `EMBEDDING_API_KEY` only in the local `.env` file or runtime environment. The key is never stored in the database or repository. `POST /api/indexes/vector` accepts a unique `label` and optional published `document_version_ids`; without IDs it snapshots every currently published version. A provider failure leaves the new index marked `failed` and does not alter any published index.
 
-The configured embedding model returns 4096-dimensional vectors. pgvector cannot create a standard HNSW index at that dimension, so this stage preserves the original vectors and their audit trail without claiming ANN performance. The next retrieval stage must select and evaluate a compatible reduced-dimensional or quantized representation before vector ranking is enabled.
+The configured embedding model returns 4096-dimensional vectors. pgvector cannot create a standard HNSW index at that dimension, so semantic retrieval uses exact cosine ranking over the strictly filtered published snapshot and does not claim ANN performance. Each query audit records the selected snapshot, retrieval configuration, and embedding configuration. Snapshot members and embeddings cannot be appended after publication, and an embedding cannot refer to a chunk outside its frozen document-version membership.
 
 ## MVP-0 Demo
 

@@ -53,7 +53,7 @@ async def test_migrations_create_traceable_schema(test_database_url: str, databa
         "evaluation_cases",
         "query_audits",
     }.issubset(tables)
-    assert revision == "0006_vector_index_snapshot"
+    assert revision == "0007_vector_snapshot_membership"
 
 
 @pytest.mark.asyncio
@@ -187,7 +187,7 @@ async def test_published_index_snapshots_are_immutable(database_engine: AsyncEng
             text(
                 """
                 INSERT INTO index_versions (id, label, status, chunking_config, embedding_config)
-                VALUES (CAST(:id AS uuid), 'published-snapshot', 'published', '{}', '{}')
+                VALUES (CAST(:id AS uuid), 'published-snapshot', 'building', '{}', '{}')
                 """
             ),
             {"id": index_id},
@@ -200,6 +200,10 @@ async def test_published_index_snapshots_are_immutable(database_engine: AsyncEng
                 """
             ),
             {"index_id": index_id, "document_version_id": document_version_id},
+        )
+        await connection.execute(
+            text("UPDATE index_versions SET status = 'published' WHERE id = CAST(:id AS uuid)"),
+            {"id": index_id},
         )
 
     async with database_engine.connect() as connection:
@@ -216,4 +220,83 @@ async def test_published_index_snapshots_are_immutable(database_engine: AsyncEng
                 async with connection.begin_nested():
                     await connection.execute(
                         text("DELETE FROM index_document_versions WHERE index_version_id = CAST(:id AS uuid)"), {"id": index_id}
+                    )
+            with pytest.raises(DBAPIError, match="published index snapshots are immutable"):
+                async with connection.begin_nested():
+                    await connection.execute(
+                        text(
+                            """
+                            INSERT INTO index_document_versions (index_version_id, document_version_id)
+                            VALUES (CAST(:index_id AS uuid), CAST(:document_version_id AS uuid))
+                            """
+                        ),
+                        {"index_id": index_id, "document_version_id": document_version_id},
+                    )
+
+
+@pytest.mark.asyncio
+async def test_chunk_embedding_must_belong_to_its_frozen_snapshot(database_engine: AsyncEngine):
+    _, snapshotted_version_id = await create_source_and_version(database_engine, file_hash="c" * 64)
+    _, excluded_version_id = await create_source_and_version(database_engine, file_hash="d" * 64)
+    index_id = str(uuid4())
+    excluded_section_id = str(uuid4())
+    excluded_chunk_id = str(uuid4())
+    vector = "[" + ",".join("0" for _ in range(4096)) + "]"
+
+    async with database_engine.begin() as connection:
+        await connection.execute(
+            text(
+                """
+                INSERT INTO index_versions (id, label, status, chunking_config, embedding_config)
+                VALUES (CAST(:id AS uuid), 'membership-check', 'building', '{}', '{}')
+                """
+            ),
+            {"id": index_id},
+        )
+        await connection.execute(
+            text(
+                """
+                INSERT INTO index_document_versions (index_version_id, document_version_id)
+                VALUES (CAST(:index_id AS uuid), CAST(:document_version_id AS uuid))
+                """
+            ),
+            {"index_id": index_id, "document_version_id": snapshotted_version_id},
+        )
+        await connection.execute(
+            text(
+                """
+                INSERT INTO sections (id, document_version_id, ordinal, heading, section_path, text)
+                VALUES (CAST(:id AS uuid), CAST(:version_id AS uuid), 1, '禁忌症', ARRAY['禁忌症'], '原文')
+                """
+            ),
+            {"id": excluded_section_id, "version_id": excluded_version_id},
+        )
+        await connection.execute(
+            text(
+                """
+                INSERT INTO chunks (id, citation_id, document_version_id, section_id, ordinal, text, token_count)
+                VALUES (CAST(:id AS uuid), 'CIT-OUTSIDE-SNAPSHOT', CAST(:version_id AS uuid), CAST(:section_id AS uuid), 1, '原文', 1)
+                """
+            ),
+            {"id": excluded_chunk_id, "version_id": excluded_version_id, "section_id": excluded_section_id},
+        )
+
+    async with database_engine.connect() as connection:
+        async with connection.begin():
+            with pytest.raises(DBAPIError, match="frozen by its index snapshot"):
+                async with connection.begin_nested():
+                    await connection.execute(
+                        text(
+                            """
+                            INSERT INTO chunk_embeddings (id, index_version_id, chunk_id, embedding, input_sha256)
+                            VALUES (CAST(:id AS uuid), CAST(:index_id AS uuid), CAST(:chunk_id AS uuid), CAST(:embedding AS vector), :input_sha256)
+                            """
+                        ),
+                        {
+                            "id": str(uuid4()),
+                            "index_id": index_id,
+                            "chunk_id": excluded_chunk_id,
+                            "embedding": vector,
+                            "input_sha256": "e" * 64,
+                        },
                     )

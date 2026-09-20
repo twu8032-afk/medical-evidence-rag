@@ -3,12 +3,12 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.db.models import DocumentType
+from app.db.models import DocumentType, RetrievalStrategy
 
 
 class EvidenceSearchResult(BaseModel):
     citation_id: str
-    score: int
+    score: float
     matched_terms: list[str]
     document_title: str
     organization: str
@@ -28,6 +28,7 @@ class EvidenceSearchResponse(BaseModel):
     query: str
     retrieval_config: dict[str, object]
     index_version_ids: list[UUID]
+    strategy: RetrievalStrategy
     total_candidates: int
     results: list[EvidenceSearchResult]
 

@@ -5,6 +5,7 @@ import App from './App.vue'
 
 const searchPayload = {
   query: '阿尔法宁片有哪些禁忌症？',
+  strategy: 'keyword',
   results: [{
     citation_id: 'CIT-ALPANIN-2024-P12-C001',
     score: 9,
@@ -78,7 +79,7 @@ describe('App', () => {
   })
 
   it('uses a controlled response when the API has no matching evidence', async () => {
-    mockFetch({ query: '阿尔法宁片能否用于罕见病？', results: [] })
+    mockFetch({ query: '阿尔法宁片能否用于罕见病？', strategy: 'keyword', results: [] })
     const wrapper = mount(App)
     await searchFor(wrapper, '阿尔法宁片能否用于罕见病？')
 
@@ -89,14 +90,22 @@ describe('App', () => {
 
   it('sends version and effective-date filters to the evidence API', async () => {
     const wrapper = mount(App)
-    await wrapper.get('select').setValue('drug_label')
-    await wrapper.findAll('select')[2].setValue('2023.06')
-    await wrapper.findAll('select')[3].setValue('2023-06-01')
+    await wrapper.findAll('select')[1].setValue('drug_label')
+    await wrapper.findAll('select')[3].setValue('2023.06')
+    await wrapper.findAll('select')[4].setValue('2023-06-01')
     await searchFor(wrapper, '阿尔法宁片皮疹不良反应')
 
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('document_type=drug_label'))
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('version=2023.06'))
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('effective_date=2023-06-01'))
+  })
+
+  it('sends an explicit vector strategy when semantic verification is selected', async () => {
+    const wrapper = mount(App)
+    await wrapper.get('select[name="retrieval-strategy"]').setValue('vector')
+    await searchFor(wrapper, '阿尔法宁片有哪些禁忌症？')
+
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('strategy=vector'))
   })
 
   it('blocks individualized dosing requests before returning evidence', async () => {

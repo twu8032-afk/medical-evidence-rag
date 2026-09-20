@@ -58,6 +58,11 @@ class AnswerStatus(StrEnum):
     OUT_OF_SCOPE = "out_of_scope"
 
 
+class RetrievalStrategy(StrEnum):
+    KEYWORD = "keyword"
+    VECTOR = "vector"
+
+
 class SourceDocument(Base):
     __tablename__ = "source_documents"
 
