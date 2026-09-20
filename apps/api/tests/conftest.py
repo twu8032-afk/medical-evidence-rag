@@ -64,6 +64,8 @@ async def database_engine(test_database_url: str):
     async def truncate_tables() -> None:
         async with engine.begin() as connection:
             for table in (
+                "evaluation_case_results",
+                "evaluation_runs",
                 "query_audits",
                 "evaluation_cases",
                 "ingestion_jobs",

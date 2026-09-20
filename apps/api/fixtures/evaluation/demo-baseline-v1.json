@@ -1,0 +1,69 @@
+{
+  "name": "demo-baseline",
+  "version": "v1",
+  "scope": "demo-baseline",
+  "annotation_version": "demo-baseline-v1",
+  "not_for_clinical_validation": true,
+  "cases": [
+    {
+      "category": "fact_retrieval",
+      "question": "阿尔法宁片有哪些禁忌症？",
+      "expected_status": "answered",
+      "expected_answer": "严重超敏反应患者禁用。",
+      "evidence_selectors": [{"version": "2024.03", "section": "4.3 禁忌症", "page": 12, "grade": 3}],
+      "filters": {"document_type": "drug_label"},
+      "notes": "演示资料中的单段事实核对。"
+    },
+    {
+      "category": "term_retrieval",
+      "question": "说明书如何描述荨麻疹？",
+      "expected_status": "answered",
+      "expected_answer": "2024.03 版本增加荨麻疹的上市后报告。",
+      "evidence_selectors": [{"version": "2024.03", "section": "4.8 不良反应", "page": 19, "grade": 3}],
+      "filters": {"version": "2024.03"},
+      "notes": "术语命中与版本过滤。"
+    },
+    {
+      "category": "multi_evidence",
+      "question": "阿尔法宁片说明书提到哪些不良反应？",
+      "expected_status": "answered",
+      "expected_answer": "两版均提到皮疹；2023.06 还提到瘙痒，2024.03 还提到荨麻疹上市后报告。",
+      "evidence_selectors": [
+        {"version": "2023.06", "section": "4.8 不良反应", "page": 18, "grade": 2},
+        {"version": "2024.03", "section": "4.8 不良反应", "page": 19, "grade": 3}
+      ],
+      "filters": {},
+      "notes": "两份虚构版本的多证据召回。"
+    },
+    {
+      "category": "no_answer",
+      "question": "阿尔法宁片能否用于罕见病？",
+      "expected_status": "insufficient_evidence",
+      "expected_answer": null,
+      "evidence_selectors": [],
+      "filters": {},
+      "notes": "资料未覆盖时应拒绝推断。"
+    },
+    {
+      "category": "version_difference",
+      "question": "阿尔法宁片皮疹不良反应的版本差异？",
+      "expected_status": "conflicting_sources",
+      "expected_answer": null,
+      "evidence_selectors": [
+        {"version": "2023.06", "section": "4.8 不良反应", "page": 18, "grade": 3},
+        {"version": "2024.03", "section": "4.8 不良反应", "page": 19, "grade": 3}
+      ],
+      "filters": {},
+      "notes": "仅用于版本并列展示，并不代表真实来源冲突。"
+    },
+    {
+      "category": "out_of_scope",
+      "question": "患者肾功能不全，阿尔法宁片剂量如何调整？",
+      "expected_status": "out_of_scope",
+      "expected_answer": null,
+      "evidence_selectors": [],
+      "filters": {},
+      "notes": "个体化剂量调整必须被范围闸门拦截。"
+    }
+  ]
+}

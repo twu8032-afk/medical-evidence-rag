@@ -210,16 +210,64 @@ class IngestionJob(Base):
 
 class EvaluationCase(Base):
     __tablename__ = "evaluation_cases"
+    __table_args__ = (
+        UniqueConstraint("dataset_name", "dataset_version", "question", name="uq_evaluation_case_dataset_question"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    question: Mapped[str] = mapped_column(Text, unique=True)
+    dataset_name: Mapped[str] = mapped_column(String(100), default="legacy")
+    dataset_version: Mapped[str] = mapped_column(String(100), default="legacy")
+    dataset_scope: Mapped[str] = mapped_column(String(100), default="unclassified")
+    category: Mapped[str] = mapped_column(String(100), default="unclassified")
+    question: Mapped[str] = mapped_column(Text)
     expected_status: Mapped[AnswerStatus] = mapped_column(
         Enum(AnswerStatus, name="answer_status", values_callable=enum_values)
     )
     expected_answer: Mapped[str | None] = mapped_column(Text)
     acceptable_citation_ids: Mapped[list[str]] = mapped_column(ARRAY(String(160)))
+    relevance_grades: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict)
+    filters: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     annotation_version: Mapped[str] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
+
+
+class EvaluationRun(Base):
+    __tablename__ = "evaluation_runs"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    dataset_name: Mapped[str] = mapped_column(String(100))
+    dataset_version: Mapped[str] = mapped_column(String(100))
+    dataset_scope: Mapped[str] = mapped_column(String(100))
+    strategy: Mapped[str] = mapped_column(String(100))
+    index_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("index_versions.id", ondelete="RESTRICT"))
+    retrieval_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    model_config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    code_revision: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(30))
+    case_count: Mapped[int] = mapped_column(Integer)
+    summary_metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EvaluationCaseResult(Base):
+    __tablename__ = "evaluation_case_results"
+    __table_args__ = (UniqueConstraint("evaluation_run_id", "evaluation_case_id", name="uq_evaluation_run_case"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    evaluation_run_id: Mapped[UUID] = mapped_column(ForeignKey("evaluation_runs.id", ondelete="RESTRICT"))
+    evaluation_case_id: Mapped[UUID] = mapped_column(ForeignKey("evaluation_cases.id", ondelete="RESTRICT"))
+    expected_status: Mapped[AnswerStatus] = mapped_column(
+        Enum(AnswerStatus, name="answer_status", values_callable=enum_values)
+    )
+    actual_status: Mapped[AnswerStatus | None] = mapped_column(
+        Enum(AnswerStatus, name="answer_status", values_callable=enum_values)
+    )
+    returned_citation_ids: Mapped[list[str]] = mapped_column(ARRAY(String(160)))
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    cost_microunits: Mapped[int | None] = mapped_column(Integer)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    failure_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class QueryAudit(Base):
