@@ -8,6 +8,7 @@ from app.ingestion.markdown import EvidenceChunk
 
 
 CHINESE_TEXT = re.compile(r"[\u4e00-\u9fff]+")
+LATIN_TERM = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,}")
 MIN_TERM_LENGTH = 2
 MAX_TERM_LENGTH = 8
 
@@ -52,7 +53,7 @@ class KeywordRetriever:
     def _query_terms(question: str, chunks: list[EvidenceChunk]) -> tuple[str, ...]:
         searchable_text = " ".join(
             " ".join((chunk.document_title, *chunk.section_path, chunk.text)) for chunk in chunks
-        )
+        ).casefold()
         terms: set[str] = set()
 
         for chinese_sequence in CHINESE_TEXT.findall(question):
@@ -63,6 +64,11 @@ class KeywordRetriever:
                     if candidate in searchable_text:
                         terms.add(candidate)
 
+        for candidate in LATIN_TERM.findall(question):
+            normalized_candidate = candidate.casefold()
+            if normalized_candidate in searchable_text:
+                terms.add(normalized_candidate)
+
         meaningful_terms = {
             term
             for term in terms
@@ -72,13 +78,14 @@ class KeywordRetriever:
 
     @staticmethod
     def _score(chunk: EvidenceChunk, query_terms: tuple[str, ...]) -> tuple[int, list[str]]:
-        section_text = " ".join(chunk.section_path)
+        chunk_text = chunk.text.casefold()
+        section_text = " ".join(chunk.section_path).casefold()
         direct_score = 0
         direct_matches: list[str] = []
 
         for term in query_terms:
             term_score = 0
-            if term in chunk.text:
+            if term in chunk_text:
                 term_score += 3
             if term in section_text:
                 term_score += 2

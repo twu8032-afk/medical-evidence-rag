@@ -46,3 +46,15 @@ def test_keyword_retrieval_returns_no_results_when_no_term_matches():
     results = KeywordRetriever().search("哺乳期要注意什么？", chunks)
 
     assert results == []
+
+
+def test_keyword_retrieval_matches_english_clinical_terms_case_insensitively():
+    chunks = [
+        make_chunk("a", ("Conditions",), "Erysipelas"),
+        make_chunk("b", ("Interventions",), "Amoxicillin"),
+    ]
+
+    results = KeywordRetriever().search("erysipelas", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["a"]
+    assert results[0].matched_terms == ("erysipelas",)
