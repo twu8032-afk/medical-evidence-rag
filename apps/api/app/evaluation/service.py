@@ -168,7 +168,13 @@ async def run_evaluation(
         retrieval_config={
             "limit": command.limit,
             "record_user_audits": False,
-            **({"strategy": "rrf-keyword-vector-v1", "rrf_k": 60} if command.strategy == "rrf" else {}),
+            **(
+                {"strategy": "rrf-keyword-vector-v1", "rrf_k": 60}
+                if command.strategy == "rrf"
+                else {"strategy": "keyword-structured-field-pruning-v2"}
+                if command.strategy == RetrievalStrategy.KEYWORD
+                else {"strategy": "vector-exact-cosine-v1"}
+            ),
         },
         model_config=MODEL_CONFIG,
         dataset_governance=_dataset_governance(command.dataset),

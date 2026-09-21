@@ -43,6 +43,11 @@ async def test_evaluation_run_persists_reproducible_results_without_query_audits
     assert run.summary_metrics["case_count"] == 6
     assert run.summary_metrics["limitations"]
     assert run.summary_metrics["by_category"]["out_of_scope"]["refusal_accuracy"] == 1.0
+    assert run.retrieval_config == {
+        "limit": 10,
+        "record_user_audits": False,
+        "strategy": "keyword-structured-field-pruning-v2",
+    }
     assert run.dataset_governance == {
         "annotation_version": "demo-baseline-v1",
         "annotation_protocol_version": None,
