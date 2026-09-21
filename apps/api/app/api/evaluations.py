@@ -24,8 +24,11 @@ from app.schemas.evaluations import (
 router = APIRouter(tags=["evaluations"])
 
 
-def _code_revision() -> str | None:
-    repository_root = Path(__file__).resolve().parents[4]
+def _code_revision(start_path: Path | None = None) -> str | None:
+    path = (start_path or Path(__file__)).resolve()
+    repository_root = next((parent for parent in path.parents if (parent / ".git").exists()), None)
+    if repository_root is None:
+        return None
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=repository_root, text=True, stderr=subprocess.DEVNULL

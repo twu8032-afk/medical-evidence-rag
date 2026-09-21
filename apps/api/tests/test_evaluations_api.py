@@ -6,6 +6,7 @@ import pytest
 from app.db.database import SqlAlchemyDatabase
 from app.ingestion.service import import_markdown_document
 from app.main import create_app
+from app.api.evaluations import _code_revision
 from test_document_import_service import import_command
 
 
@@ -40,3 +41,11 @@ async def test_evaluation_api_rejects_unknown_dataset(database_engine, test_data
         response = client.post("/api/evaluations/runs", json={"dataset_name": "unknown", "dataset_version": "v1"})
 
     assert response.status_code == 422
+
+
+def test_evaluation_code_revision_is_optional_when_packaged_without_git_metadata(tmp_path):
+    packaged_module = tmp_path / "app" / "api" / "evaluations.py"
+    packaged_module.parent.mkdir(parents=True)
+    packaged_module.touch()
+
+    assert _code_revision(packaged_module) is None
