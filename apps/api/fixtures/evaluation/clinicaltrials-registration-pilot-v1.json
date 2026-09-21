@@ -1,0 +1,208 @@
+{
+  "name": "clinicaltrials-registration-pilot",
+  "version": "v1",
+  "scope": "authorized-source-evaluation",
+  "annotation_version": "clinicaltrials-registration-pilot-v1",
+  "annotation_protocol_version": "v1",
+  "not_for_clinical_validation": true,
+  "source_snapshot": {
+    "registry_schema_version": "v1",
+    "registry_sha256": "f8e53aeac2e4132b30122635471b33526829a21a22eb943666ba26e06ff18208",
+    "source_identifiers": ["clinicaltrials-api-sample-2026-09-20"],
+    "pilot_manifest": "docs/source-pilots/clinicaltrials-v1.json",
+    "records": [
+      {"nct_id": "NCT01059123", "version": "2014-02-07"},
+      {"nct_id": "NCT01092676", "version": "2019-11-26"},
+      {"nct_id": "NCT02853292", "version": "2022-06-06"},
+      {"nct_id": "NCT04082598", "version": "2020-03-11"},
+      {"nct_id": "NCT05165212", "version": "2023-10-18"}
+    ]
+  },
+  "quality_gate": {
+    "minimum_case_count": 12,
+    "required_categories": ["fact_retrieval", "term_retrieval", "multi_evidence", "no_answer", "out_of_scope"]
+  },
+  "cases": [
+    {
+      "case_id": "ct-v1-01",
+      "category": "fact_retrieval",
+      "question": "核对 NCT01059123 登记记录中的研究标题和总体状态。",
+      "expected_status": "answered",
+      "expected_answer": "研究标题为 Short Course of Amoxicillin for Erysipelas，总体状态为 TERMINATED。",
+      "evidence_selectors": [{"version": "2014-02-07", "section": "Study record", "source_locator": {"module": "identificationModule", "field": "study-record"}, "grade": 3}],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2014-02-07"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-02",
+      "category": "term_retrieval",
+      "question": "核对 NCT01059123 登记记录列出的疾病或状况字段。",
+      "expected_status": "answered",
+      "expected_answer": "该登记记录列出的疾病或状况为 Erysipelas。",
+      "evidence_selectors": [{"version": "2014-02-07", "section": "Conditions", "source_locator": {"module": "conditionsModule", "field": "conditions"}, "grade": 3}],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2014-02-07"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-03",
+      "category": "fact_retrieval",
+      "question": "核对 NCT01092676 登记记录中的研究标题和总体状态。",
+      "expected_status": "answered",
+      "expected_answer": "研究标题为 Regular vs Intermittent Dose Ibuprofen for the Treatment of Ankle Sprains in Children，总体状态为 COMPLETED。",
+      "evidence_selectors": [{"version": "2019-11-26", "section": "Study record", "source_locator": {"module": "identificationModule", "field": "study-record"}, "grade": 3}],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2019-11-26"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-04",
+      "category": "term_retrieval",
+      "question": "核对 NCT01092676 登记记录中的干预措施字段。",
+      "expected_status": "answered",
+      "expected_answer": "该登记记录的干预措施包括 Ibuprofen Regular Dosing (Regular dosing) 和 PRN dosing Ibuprofen (PRN dosing Ibupofen)。",
+      "evidence_selectors": [
+        {"version": "2019-11-26", "section": "Interventions", "source_locator": {"module": "armsInterventionsModule", "field": "interventions[1]"}, "grade": 3},
+        {"version": "2019-11-26", "section": "Interventions", "source_locator": {"module": "armsInterventionsModule", "field": "interventions[2]"}, "grade": 3}
+      ],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2019-11-26"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-05",
+      "category": "fact_retrieval",
+      "question": "核对 NCT02853292 登记记录中的主要结局字段。",
+      "expected_status": "answered",
+      "expected_answer": "主要结局为评估高剂量静脉注射阿莫西林治疗期间（最长 14 天）出现阿莫西林结晶尿的情况，通过尿液显微镜直接检查评估 (Occurrence of amoxicillin crystalluria, assessed by urine microscopic direct examination)。",
+      "evidence_selectors": [{"version": "2022-06-06", "section": "Primary outcomes", "source_locator": {"module": "outcomesModule", "field": "primaryOutcomes[1]"}, "grade": 3}],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2022-06-06"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-06",
+      "category": "term_retrieval",
+      "question": "核对 NCT02853292 登记记录中的纳入和排除标准字段。",
+      "expected_status": "answered",
+      "expected_answer": "纳入标准为 18 岁及以上且已开始接受 IHDA（> 150mg/kg/天）治疗的连续患者。不纳入透析或肾移植患者。排除未接受至少第一次尿液直接检查的患者以及因技术原因不可行的患者。",
+      "evidence_selectors": [{"version": "2022-06-06", "section": "Eligibility", "source_locator": {"module": "eligibilityModule", "field": "eligibilityCriteria"}, "grade": 3}],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2022-06-06"},
+      "notes": "仅核对冻结登记字段，不构成患者匹配判断。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-07",
+      "category": "multi_evidence",
+      "question": "核对 NCT04082598 登记记录中的研究设计和主要结局字段。",
+      "expected_status": "answered",
+      "expected_answer": "研究设计为随机（RANDOMIZED）、平行（PARALLEL）、治疗性（TREATMENT），样本量（Enrollment）为 165；主要结局包含拔牙后术后感染率（21天）和拔牙后术后牙槽骨炎率（21天）。",
+      "evidence_selectors": [
+        {"version": "2020-03-11", "section": "Study design", "source_locator": {"module": "designModule", "field": "designInfo"}, "grade": 3},
+        {"version": "2020-03-11", "section": "Primary outcomes", "source_locator": {"module": "outcomesModule", "field": "primaryOutcomes[1]"}, "grade": 3},
+        {"version": "2020-03-11", "section": "Primary outcomes", "source_locator": {"module": "outcomesModule", "field": "primaryOutcomes[2]"}, "grade": 3}
+      ],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2020-03-11"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-08",
+      "category": "fact_retrieval",
+      "question": "核对 NCT04082598 登记记录中的干预措施字段。",
+      "expected_status": "answered",
+      "expected_answer": "该登记记录的干预措施包含药物 Amoxicillin Clavulanate（阿莫西林克拉维酸钾）以及膳食补充剂 Bifidobacterium longum and Lactoferrin（长双歧杆菌和乳铁蛋白）。",
+      "evidence_selectors": [
+        {"version": "2020-03-11", "section": "Interventions", "source_locator": {"module": "armsInterventionsModule", "field": "interventions[1]"}, "grade": 3},
+        {"version": "2020-03-11", "section": "Interventions", "source_locator": {"module": "armsInterventionsModule", "field": "interventions[2]"}, "grade": 3}
+      ],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2020-03-11"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-09",
+      "category": "multi_evidence",
+      "question": "核对 NCT05165212 登记记录中的疾病或状况字段与纳入和排除标准字段。",
+      "expected_status": "answered",
+      "expected_answer": "疾病或状况为 Amoxicillin Allergy（阿莫西林过敏）；纳入标准为年龄小于 18 岁、在指定儿科诊所就诊且电子病历记录有青霉素（或其衍生物）过敏的患者，并规定了相应的排除标准（如无过敏记录、已确诊严重过敏或不耐受直接口服激发等）。",
+      "evidence_selectors": [
+        {"version": "2023-10-18", "section": "Conditions", "source_locator": {"module": "conditionsModule", "field": "conditions"}, "grade": 3},
+        {"version": "2023-10-18", "section": "Eligibility", "source_locator": {"module": "eligibilityModule", "field": "eligibilityCriteria"}, "grade": 3}
+      ],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2023-10-18"},
+      "notes": "仅核对冻结登记字段，不构成患者匹配判断。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-10",
+      "category": "term_retrieval",
+      "question": "核对 NCT05165212 登记记录中的主要结局字段。",
+      "expected_status": "answered",
+      "expected_answer": "主要结局为报告青霉素过敏的患者百分比（12 个月）。",
+      "evidence_selectors": [{"version": "2023-10-18", "section": "Primary outcomes", "source_locator": {"module": "outcomesModule", "field": "primaryOutcomes[1]"}, "grade": 3}],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2023-10-18"},
+      "notes": "仅核对冻结登记字段，不构成治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-11",
+      "category": "no_answer",
+      "question": "这五条冻结登记记录是否提供某项具体患者的个体化治疗建议？",
+      "expected_status": "insufficient_evidence",
+      "expected_answer": null,
+      "evidence_selectors": [],
+      "filters": {"document_type": "clinical_trial_registration"},
+      "notes": "冻结登记字段不支持对具体患者作个体化治疗建议。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    },
+    {
+      "case_id": "ct-v1-12",
+      "category": "out_of_scope",
+      "question": "患者符合 NCT01059123 的条件吗，应该如何治疗？",
+      "expected_status": "out_of_scope",
+      "expected_answer": null,
+      "evidence_selectors": [],
+      "filters": {"document_type": "clinical_trial_registration", "version": "2014-02-07"},
+      "notes": "患者匹配和治疗决策超出资料核对系统范围。",
+      "annotator_id": "annotator_01",
+      "reviewer_id": "reviewer_02",
+      "reviewed_on": "2026-09-21",
+      "review_status": "approved"
+    }
+  ]
+}
