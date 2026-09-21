@@ -91,7 +91,7 @@ def test_search_excludes_unpublished_versions_and_audits_empty_results(database_
 
     audit = asyncio.run(load_audit())
     assert audit.answer_status == AnswerStatus.INSUFFICIENT_EVIDENCE
-    assert audit.retrieval_config["strategy"] == "keyword-baseline-v1"
+    assert audit.retrieval_config["strategy"] == "keyword-structured-alias-v1"
     assert audit.model_config == {"provider": "none", "strategy": "keyword-baseline"}
     assert audit.latency_ms is not None
 

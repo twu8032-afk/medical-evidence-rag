@@ -11,6 +11,15 @@ CHINESE_TEXT = re.compile(r"[\u4e00-\u9fff]+")
 LATIN_TERM = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,}")
 MIN_TERM_LENGTH = 2
 MAX_TERM_LENGTH = 8
+STRUCTURED_FIELD_ALIASES = {
+    "疾病或状况": ("conditions",),
+    "干预措施": ("interventions",),
+    "纳入和排除标准": ("eligibility",),
+    "研究设计": ("study design",),
+    "主要结局": ("primary outcomes",),
+    "研究标题": ("study record",),
+    "总体状态": ("study record",),
+}
 
 
 @dataclass(frozen=True)
@@ -20,6 +29,13 @@ class RetrievalResult:
     chunk: EvidenceChunk
     score: int
     matched_terms: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class QueryTerm:
+    value: str
+    text_score: int = 3
+    section_score: int = 2
 
 
 class KeywordRetriever:
@@ -50,7 +66,7 @@ class KeywordRetriever:
         return sorted(results, key=lambda result: (-result.score, result.chunk.chunk_id))
 
     @staticmethod
-    def _query_terms(question: str, chunks: list[EvidenceChunk]) -> tuple[str, ...]:
+    def _query_terms(question: str, chunks: list[EvidenceChunk]) -> tuple[QueryTerm, ...]:
         searchable_text = " ".join(
             " ".join((chunk.document_title, *chunk.section_path, chunk.text)) for chunk in chunks
         ).casefold()
@@ -74,10 +90,20 @@ class KeywordRetriever:
             for term in terms
             if not any(term != other and term in other for other in terms)
         }
-        return tuple(sorted(meaningful_terms, key=lambda term: (-len(term), term)))
+        field_aliases = {
+            alias.casefold()
+            for phrase, aliases in STRUCTURED_FIELD_ALIASES.items()
+            if phrase in question
+            for alias in aliases
+            if alias.casefold() in searchable_text
+        }
+        return tuple(
+            QueryTerm(term, section_score=4 if term in field_aliases else 2)
+            for term in sorted(meaningful_terms | field_aliases, key=lambda term: (-len(term), term))
+        )
 
     @staticmethod
-    def _score(chunk: EvidenceChunk, query_terms: tuple[str, ...]) -> tuple[int, list[str]]:
+    def _score(chunk: EvidenceChunk, query_terms: tuple[QueryTerm, ...]) -> tuple[int, list[str]]:
         chunk_text = chunk.text.casefold()
         section_text = " ".join(chunk.section_path).casefold()
         direct_score = 0
@@ -85,14 +111,14 @@ class KeywordRetriever:
 
         for term in query_terms:
             term_score = 0
-            if term in chunk_text:
-                term_score += 3
-            if term in section_text:
-                term_score += 2
+            if term.value in chunk_text:
+                term_score += term.text_score
+            if term.value in section_text:
+                term_score += term.section_score
 
             if term_score:
                 direct_score += term_score
-                direct_matches.append(term)
+                direct_matches.append(term.value)
 
         # A document title identifies the medicine, but cannot on its own make
         # every chunk in that document responsive to the user's question.

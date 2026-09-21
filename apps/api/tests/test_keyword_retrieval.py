@@ -58,3 +58,17 @@ def test_keyword_retrieval_matches_english_clinical_terms_case_insensitively():
 
     assert [result.chunk.chunk_id for result in results] == ["a"]
     assert results[0].matched_terms == ("erysipelas",)
+
+
+def test_keyword_retrieval_expands_chinese_registry_field_names_to_section_aliases():
+    chunks = [
+        make_chunk("record", ("Study record",), "NCT ID: NCT02853292\nTitle: Trial"),
+        make_chunk("outcome", ("Primary outcomes",), "Occurrence of amoxicillin crystalluria"),
+        make_chunk("eligibility", ("Eligibility",), "Inclusion Criteria: adults"),
+    ]
+
+    results = KeywordRetriever().search("核对 NCT02853292 登记记录中的主要结局字段。", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["outcome", "record"]
+    assert results[0].matched_terms == ("primary outcomes",)
+    assert results[0].score > results[1].score
