@@ -232,7 +232,7 @@ async def search_evidence(
                 )
             )
             retrieval_config = {
-                "strategy": "keyword-structured-alias-v1",
+                "strategy": "keyword-structured-field-pruning-v2",
                 "filters": filter_config,
                 "limit": filters.limit,
                 "index_version_ids": [str(index_version_id) for index_version_id in index_version_ids],

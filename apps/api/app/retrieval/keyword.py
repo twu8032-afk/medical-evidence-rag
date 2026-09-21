@@ -50,6 +50,7 @@ class KeywordRetriever:
     def search(self, question: str, chunks: Iterable[EvidenceChunk]) -> list[RetrievalResult]:
         chunk_list = list(chunks)
         query_terms = self._query_terms(question, chunk_list)
+        structured_sections = self._structured_sections(question, chunk_list)
         results: list[RetrievalResult] = []
 
         for chunk in chunk_list:
@@ -63,7 +64,32 @@ class KeywordRetriever:
                     )
                 )
 
-        return sorted(results, key=lambda result: (-result.score, result.chunk.chunk_id))
+        ranked_results = sorted(results, key=lambda result: (-result.score, result.chunk.chunk_id))
+        if not structured_sections:
+            return ranked_results
+
+        structured_results = [
+            result
+            for result in ranked_results
+            if any(
+                section_alias in " ".join(result.chunk.section_path).casefold()
+                for section_alias in structured_sections
+            )
+        ]
+        # Prefer explicitly requested registry fields over the NCT-bearing
+        # record summary, but only when those structured sections exist.
+        return structured_results or ranked_results
+
+    @staticmethod
+    def _structured_sections(question: str, chunks: list[EvidenceChunk]) -> frozenset[str]:
+        searchable_sections = " ".join(" ".join(chunk.section_path) for chunk in chunks).casefold()
+        return frozenset(
+            alias.casefold()
+            for phrase, aliases in STRUCTURED_FIELD_ALIASES.items()
+            if phrase in question
+            for alias in aliases
+            if alias.casefold() in searchable_sections
+        )
 
     @staticmethod
     def _query_terms(question: str, chunks: list[EvidenceChunk]) -> tuple[QueryTerm, ...]:
@@ -90,13 +116,7 @@ class KeywordRetriever:
             for term in terms
             if not any(term != other and term in other for other in terms)
         }
-        field_aliases = {
-            alias.casefold()
-            for phrase, aliases in STRUCTURED_FIELD_ALIASES.items()
-            if phrase in question
-            for alias in aliases
-            if alias.casefold() in searchable_text
-        }
+        field_aliases = KeywordRetriever._structured_sections(question, chunks)
         return tuple(
             QueryTerm(term, section_score=4 if term in field_aliases else 2)
             for term in sorted(meaningful_terms | field_aliases, key=lambda term: (-len(term), term))

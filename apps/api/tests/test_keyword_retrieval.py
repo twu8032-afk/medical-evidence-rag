@@ -69,6 +69,39 @@ def test_keyword_retrieval_expands_chinese_registry_field_names_to_section_alias
 
     results = KeywordRetriever().search("核对 NCT02853292 登记记录中的主要结局字段。", chunks)
 
-    assert [result.chunk.chunk_id for result in results] == ["outcome", "record"]
+    assert [result.chunk.chunk_id for result in results] == ["outcome"]
     assert results[0].matched_terms == ("primary outcomes",)
-    assert results[0].score > results[1].score
+
+
+def test_keyword_retrieval_excludes_registry_summary_when_a_specific_field_is_requested():
+    chunks = [
+        make_chunk("record", ("Study record",), "NCT ID: NCT02853292\nTitle: Trial"),
+        make_chunk("outcome", ("Primary outcomes",), "Occurrence of amoxicillin crystalluria"),
+        make_chunk("eligibility", ("Eligibility",), "Inclusion Criteria: adults"),
+    ]
+
+    results = KeywordRetriever().search("核对 NCT02853292 登记记录中的主要结局字段。", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["outcome"]
+
+
+def test_keyword_retrieval_keeps_each_requested_structured_field_for_multi_field_queries():
+    chunks = [
+        make_chunk("record", ("Study record",), "NCT ID: NCT04082598\nTitle: Trial"),
+        make_chunk("design", ("Study design",), "Allocation: RANDOMIZED"),
+        make_chunk("outcome", ("Primary outcomes",), "Postoperative infection rate"),
+    ]
+
+    results = KeywordRetriever().search("核对 NCT04082598 的研究设计和主要结局字段。", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["design", "outcome"]
+
+
+def test_keyword_retrieval_falls_back_when_the_requested_structured_section_is_absent():
+    chunks = [
+        make_chunk("record", ("Study record",), "NCT ID: NCT02853292\nTitle: Trial"),
+    ]
+
+    results = KeywordRetriever().search("核对 NCT02853292 登记记录中的主要结局字段。", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["record"]
