@@ -63,7 +63,7 @@ uv run --project apps/api python scripts\preview_ndjson.py `
 
 ## 发现试点候选标签
 
-在导入前，先用只读候选发现工具按行扫描**一份**清洗产物。它不会读取整份 NDJSON 到内存、不会显示完整标签正文、不会调用数据库或 API，也不会修改任何文件。每个候选只输出选型需要的 `source_record_number`、药品名称、`id`、`set_id`、版本、生效日期、关键临床字段、保留 HTML 数量及是否存在 HTML 表格。
+在导入前，先用只读候选发现工具按行扫描清洗产物。它不会读取整份 NDJSON 到内存、不会显示完整标签正文、不会调用数据库或 API，也不会修改输入文件。每个候选只输出选型需要的 `source_record_number`、药品名称、`id`、`set_id`、版本、生效日期、关键临床字段、保留 HTML 数量及是否存在 HTML 表格。
 
 例如，先从第一份清洗产物中寻找同时含黑框警告、用法用量、禁忌症和 HTML 表格的标签：
 
@@ -79,7 +79,33 @@ uv run --project apps/api python scripts\find_openfda_candidates.py `
 
 可用的 `--require-field` 值为：`boxed_warning`、`dosage_and_administration`、`contraindications`、`adverse_reactions`、`adverse_reactions_table`、`drug_interactions`、`pregnancy`、`nursing`、`pediatric_use`、`geriatric_use`。重复传入该参数表示候选必须同时拥有全部字段。找不到结果时，可先移除 `--require-html-table` 或减少字段限制；这不会表示数据丢失，只说明这些条件没有同时出现在该单个输入文件中。
 
-对每个输出的 `source_record_number`，用上方的 `preview_ndjson.py` 打开完整记录，人工确认正文和 HTML 表格。随后将最终选择的 3 至 5 条记录连同来源文件名、`source_record_number`、`id`、`set_id`、`version`、`effective_time`、清洗报告的 `source_sha256` 和选择理由写入试点清单；在来源授权边界确认前，不能执行试点导入。
+要一次为全部 14 份清洗产物建立可复现候选池，使用 `--input-glob` 和明确的 `--output`。输出为 JSONL；每一行都带有 `source_file` 和 `source_record_number`，因此可以精确返回原始清洗记录。`--limit` 是所有输入文件共享的全局上限：
+
+```powershell
+uv run --project apps/api python scripts\find_openfda_candidates.py `
+  --input-glob "data/openfda-cleaned/*.ndjson" `
+  --require-field boxed_warning `
+  --require-field dosage_and_administration `
+  --require-field contraindications `
+  --require-html-table `
+  --limit 200 `
+  --output "data\openfda-pilot\candidates\candidate-pool.jsonl"
+```
+
+也可重复传入 `--input` 来精确指定少量文件。候选池只是待审阅清单，不表示已经获准导入。对每个候选，要继续记录对应清洗报告中的 `source_sha256` 及选择理由；在来源授权边界确认前，不能执行试点导入。
+
+## 人工审阅单条药品标签
+
+`preview_ndjson.py` 仍是开发调试工具：它打印完整 JSON 和原始 HTML。`review_openfda.py` 是独立的人类审阅工具：它只读地精确读取一个 `source_record_number`，生成按临床章节组织的 Markdown，不连接数据库、不调用 API 或 Embedding，也不会更改 NDJSON。
+
+```powershell
+uv run --project apps/api python scripts\review_openfda.py `
+  --input "data\openfda-cleaned\drug-label-0001-of-0014.ndjson" `
+  --record-number 1 `
+  --output "data\openfda-pilot\reviews\arthrotec-record-1.md"
+```
+
+不传 `--output` 时，审阅 Markdown 会输出到终端；传入时只写入该明确指定的路径。审阅文档保留源文件名、`source_record_number`、`id`、`set_id`、`version`、`effective_time` 和 `content_sha256`。它将 `paragraph`、`list`、`item`、`br`、`linkHtml` 等标记转换为可读文本，并尝试将简单、无合并单元格且表头明确的 HTML 表格渲染为 Markdown。遇到 `colspan`、`rowspan`、缺少表头或不规则列数等不能可靠保持语义的表格时，会明确提示并保留原始 HTML，而不会猜测列关系。
 
 ## 下一步，不在本命令中执行
 

@@ -93,3 +93,31 @@ def test_candidate_finder_rejects_unknown_field_and_invalid_ndjson(tmp_path):
     source.write_text("not-json\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Invalid JSON on NDJSON line 1"):
         list(finder.select_candidates(source, frozenset(), False, 1))
+
+
+def test_candidate_finder_writes_a_reproducible_pool_across_multiple_inputs(tmp_path):
+    first = write_ndjson(tmp_path, cleaned_record(1))
+    second = tmp_path / "labels-second.ndjson"
+    second.write_text(json.dumps(cleaned_record(2, include_table=True)) + "\n", encoding="utf-8")
+    output = tmp_path / "candidate-pool.jsonl"
+
+    count = finder.write_candidate_pool(
+        output,
+        finder.iter_selected_candidates(
+            finder.resolve_sources([first, second], []),
+            frozenset({"boxed_warning", "dosage_and_administration"}),
+            require_html_table=False,
+            limit=10,
+        ),
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert count == 2
+    assert [record["source_record_number"] for record in records] == [1, 2]
+    assert [Path(record["source_file"]).name for record in records] == [first.name, second.name]
+    assert records[1]["has_html_table"] is True
+
+
+def test_candidate_finder_requires_at_least_one_explicit_source():
+    with pytest.raises(ValueError, match="at least one"):
+        finder.resolve_sources([], [])
