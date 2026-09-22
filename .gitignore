@@ -10,3 +10,4 @@ test-results/
 .idea/
 embedding api.txt
 source/_registry/
+data/
