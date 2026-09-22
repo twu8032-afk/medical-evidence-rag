@@ -59,6 +59,28 @@ uv run --project apps/api python scripts\preview_ndjson.py `
 
 工具会先打印完整的缩进 JSON，再单独打印 `html_source_fields`。若其中存在 `<table>`、`<tr>`、`<th>` 或 `<td>`，会在第二部分原样显示，便于确认 HTML 表格源是否保留。旧版 NDJSON 没有 `html_source_fields` 时，它会明确提示而不会改写文件。
 
+在 Windows 终端中，阅读器会主动使用 UTF-8 输出，避免药品名称中的注册商标或其他非 ASCII 字符导致预览中断。
+
+## 发现试点候选标签
+
+在导入前，先用只读候选发现工具按行扫描**一份**清洗产物。它不会读取整份 NDJSON 到内存、不会显示完整标签正文、不会调用数据库或 API，也不会修改任何文件。每个候选只输出选型需要的 `source_record_number`、药品名称、`id`、`set_id`、版本、生效日期、关键临床字段、保留 HTML 数量及是否存在 HTML 表格。
+
+例如，先从第一份清洗产物中寻找同时含黑框警告、用法用量、禁忌症和 HTML 表格的标签：
+
+```powershell
+uv run --project apps/api python scripts\find_openfda_candidates.py `
+  --input "data\openfda-cleaned\drug-label-0001-of-0014.ndjson" `
+  --require-field boxed_warning `
+  --require-field dosage_and_administration `
+  --require-field contraindications `
+  --require-html-table `
+  --limit 5
+```
+
+可用的 `--require-field` 值为：`boxed_warning`、`dosage_and_administration`、`contraindications`、`adverse_reactions`、`adverse_reactions_table`、`drug_interactions`、`pregnancy`、`nursing`、`pediatric_use`、`geriatric_use`。重复传入该参数表示候选必须同时拥有全部字段。找不到结果时，可先移除 `--require-html-table` 或减少字段限制；这不会表示数据丢失，只说明这些条件没有同时出现在该单个输入文件中。
+
+对每个输出的 `source_record_number`，用上方的 `preview_ndjson.py` 打开完整记录，人工确认正文和 HTML 表格。随后将最终选择的 3 至 5 条记录连同来源文件名、`source_record_number`、`id`、`set_id`、`version`、`effective_time`、清洗报告的 `source_sha256` 和选择理由写入试点清单；在来源授权边界确认前，不能执行试点导入。
+
 ## 下一步，不在本命令中执行
 
 1. 从已清洗 NDJSON 中按可复现规则选择少量药品标签，而不是将全部记录送入模型。
