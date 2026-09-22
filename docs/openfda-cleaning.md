@@ -30,6 +30,35 @@ uv run --project apps/api python -m app.ingestion.openfda_clean_cli `
 
 清洗失败时不会覆盖已经存在的输出文件。请修复输入路径或 JSON/ZIP 问题后重试。原始文件始终保持不变。
 
+## 全量重建 14 个清洗产物
+
+如果尚未将旧版 NDJSON 导入数据库，且确认需要保留 HTML 表格结构，则可以用 `scripts/rebuild_openfda_cleaned.ps1` 重新生成全部 14 个 OpenFDA 清洗产物。它不会修改原始 ZIP，也不会写数据库、调用 Embedding API 或导入资料。
+
+此操作会删除并重建**仅限**以下两个派生目录：
+
+- `data/openfda-cleaned/`
+- `data/openfda-reports/`
+
+脚本会先确认 `source/_registry/OpenFDA/` 中的 14 个固定 ZIP 均存在；只要有一个缺失，就会在删除任何输出前退出。为防止误操作，它要求显式传入 `-ForceRebuild`：
+
+```powershell
+pwsh -File scripts\rebuild_openfda_cleaned.ps1 -ForceRebuild
+```
+
+每份 ZIP 会独立调用已有的 `openfda_clean_cli`，并输出 `1/14` 至 `14/14` 的进度。某一份失败时脚本会立即停止；已完成文件会留在新目录中，失败文件及后续文件不会生成。重新开始全量重建时，脚本会再次删除这两个派生目录并从第 1 份开始。
+
+## 阅读单条 NDJSON
+
+清洗产物必须维持 NDJSON 单行格式，不能为了阅读改写生成端。用独立的只读阅读器按精确 `source_record_number` 查阅一条记录：
+
+```powershell
+uv run --project apps/api python scripts\preview_ndjson.py `
+  --input "data\openfda-cleaned\drug-label-0001-of-0014.ndjson" `
+  --record-number 42
+```
+
+工具会先打印完整的缩进 JSON，再单独打印 `html_source_fields`。若其中存在 `<table>`、`<tr>`、`<th>` 或 `<td>`，会在第二部分原样显示，便于确认 HTML 表格源是否保留。旧版 NDJSON 没有 `html_source_fields` 时，它会明确提示而不会改写文件。
+
 ## 下一步，不在本命令中执行
 
 1. 从已清洗 NDJSON 中按可复现规则选择少量药品标签，而不是将全部记录送入模型。
@@ -43,7 +72,7 @@ uv run --project apps/api python -m app.ingestion.openfda_clean_cli `
 
 该命令只会从一个已清洗 NDJSON 文件中按精确 `source_record_number` 读取一行，不会扫描或导入整份文件。它将 JSON/HTML 表格转换为可追溯表格块；段落和表格不会跨章节分块；超长表格按行拆分且每块重复表头。导入成功后，内容会进入现有不可变 `DocumentVersion -> Section -> Chunk -> citation_id` 链。
 
-已使用 `openfda-label-cleaner-v1` 清洗完成的历史 NDJSON 不会被改写：其中 JSON 形式的 `*_table` 字段仍能按表格导入，但 HTML 字符串已被转换为普通文本，不能恢复表格行列。若你选中的标签含 HTML table，应针对**该单个原始 JSON/ZIP 文件**重新执行上面的清洗命令，写入新的输出文件名后再导入；不要覆盖已有清洗结果。
+已使用 `openfda-label-cleaner-v1` 清洗完成的历史 NDJSON 中，JSON 形式的 `*_table` 字段仍能按表格导入，但 HTML 字符串已经转换为普通文本，不能恢复表格行列。若旧产物尚未进入数据库，可以用上方“全量重建”恢复全部 14 份输出；若已有旧产物被导入并发布，则不得删除它们，应改为生成新的清洗输出和新的 DocumentVersion。
 
 ```powershell
 uv run --project apps/api python -m app.ingestion.openfda_pilot_cli `
