@@ -117,6 +117,24 @@ def clean_value(value: Any, statistics: CleaningStatistics) -> Any | None:
     return value
 
 
+def _html_source_fields(value: Any, path: str = "") -> dict[str, str]:
+    """Retain original HTML only where later structure-aware parsing needs it."""
+    fields: dict[str, str] = {}
+    if isinstance(value, str):
+        if path and HTML_TAG.search(value):
+            fields[path] = value
+        return fields
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            fields.update(_html_source_fields(item, f"{path}[{index}]"))
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str):
+                child_path = f"{path}.{key}" if path else key
+                fields.update(_html_source_fields(item, child_path))
+    return fields
+
+
 def _text_fragments(value: Any) -> Iterator[str]:
     if isinstance(value, str):
         yield value
@@ -152,11 +170,17 @@ def clean_record(record: object, source_record_number: int, statistics: Cleaning
     metadata = {key: value for key, value in cleaned.items() if key in NON_RETRIEVAL_FIELDS}
     if not retrieval_fields:
         return None
+    html_source_fields = {
+        path: value
+        for path, value in _html_source_fields(record).items()
+        if path.split(".", 1)[0].split("[", 1)[0] in retrieval_fields
+    }
     return {
         "source_record_number": source_record_number,
         "content_sha256": _content_hash(retrieval_fields),
         "retrieval_fields": retrieval_fields,
         "metadata": metadata,
+        "html_source_fields": html_source_fields,
     }
 
 

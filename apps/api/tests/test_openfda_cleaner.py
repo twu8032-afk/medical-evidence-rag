@@ -68,6 +68,7 @@ def test_clean_record_keeps_drug_label_semantics_and_separates_metadata():
     assert "empty_object" not in retrieval_fields
     assert "bad" not in retrieval_fields
     assert cleaned["content_sha256"]
+    assert cleaned["html_source_fields"] == {"boxed_warning[0]": "<p>Serious <strong>warning</strong>.</p>"}
     assert statistics.html_normalized_strings == 1
     assert statistics.removed_invalid_strings == 1
 

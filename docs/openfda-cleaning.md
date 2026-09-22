@@ -7,7 +7,7 @@
 ## 清洗规则
 
 - 删除 `null`、空数组、空对象、空白字符串、只有控制字符的内容，以及包含 Unicode replacement character (`U+FFFD`) 的字符串。
-- 去除 HTML 标签并保留其中的文字；合并多余空白。
+- 去除 HTML 标签并保留其中的文字；合并多余空白。对于含 HTML 的检索字段，额外在 `html_source_fields` 留存原始 HTML 片段，供后续表格结构解析；它不是默认检索文本。
 - 保留所有非空、可解析的药品语义字段，包括表格字段、`boxed_warning`、`warnings`、`contraindications`、不良反应、相互作用、特殊人群、剂量、临床药理、临床研究、`spl_unclassified_section` 等。
 - 保留 `openfda`、`id`、`set_id`、`version`、`effective_time`、SPL 数据字段和主展示面板，但将它们放入 `metadata`，不放入默认 `retrieval_fields`。
 - 每条记录会生成 `content_sha256`。相同哈希表示相同的可检索文本，供后续 RAG/Embedding 去重使用；清洗器不会物理删除任何重复原始记录。
@@ -36,3 +36,24 @@ uv run --project apps/api python -m app.ingestion.openfda_clean_cli `
 2. 为每个选中标签记录标签 ID、`set_id`、`version`、`effective_time`、来源文件 SHA-256 和选择理由。
 3. 在导入前基于 `content_sha256` 只跳过重复的检索/Embedding 输入；仍保留每个原始版本的审计记录。
 4. 完成字段级解析、稳定 citation ID 和人工标注后，才进入真实药品资料黄金集评测。
+
+## 单标签试点导入
+
+清洗并不等于允许入库。当前 `docs/source-registry.json` 中的 OpenFDA 快照仍为 `pending_license_review`，且明确禁止批量导入。因此，在完成来源使用审查、将该来源更新为允许 `ingest`、`index`、`display_excerpt` 的小型试点后，才能使用下方命令。不要以本命令绕过登记门禁。
+
+该命令只会从一个已清洗 NDJSON 文件中按精确 `source_record_number` 读取一行，不会扫描或导入整份文件。它将 JSON/HTML 表格转换为可追溯表格块；段落和表格不会跨章节分块；超长表格按行拆分且每块重复表头。导入成功后，内容会进入现有不可变 `DocumentVersion -> Section -> Chunk -> citation_id` 链。
+
+已使用 `openfda-label-cleaner-v1` 清洗完成的历史 NDJSON 不会被改写：其中 JSON 形式的 `*_table` 字段仍能按表格导入，但 HTML 字符串已被转换为普通文本，不能恢复表格行列。若你选中的标签含 HTML table，应针对**该单个原始 JSON/ZIP 文件**重新执行上面的清洗命令，写入新的输出文件名后再导入；不要覆盖已有清洗结果。
+
+```powershell
+uv run --project apps/api python -m app.ingestion.openfda_pilot_cli `
+  --input "data\openfda-cleaned\drug-label-0001-of-0014.ndjson" `
+  --record-number 42 `
+  --source-uri "source/_registry/OpenFDA/drug-label-0001-of-0014.json.zip" `
+  --source-sha256 "复制该源文件清洗报告中的 source_sha256" `
+  --license-notice "OpenFDA Drug Label data: approved internal pilot use; verify current terms before display or redistribution." `
+  --token-limit 700 `
+  --overlap-tokens 100
+```
+
+先从报告和清洗 NDJSON 中选定 3 至 5 条记录，记录选择理由、`id`、`set_id`、`version`、`effective_time`、源文件 SHA-256 和实际使用审查结论。推荐优先挑选含 `boxed_warning`、用法用量、相互作用、特殊人群与 `*_table` 或 HTML table 的标签。每次只运行一条记录；成功后可在 `/api/evidence/search?document_type=drug_label` 复核检索结果，并打开返回的 citation 核对字段定位符。

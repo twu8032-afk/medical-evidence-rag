@@ -1,9 +1,10 @@
-"""Transactional Markdown ingestion for traceable evidence records."""
+"""Transactional ingestion for traceable evidence records."""
 
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from hashlib import sha256
+import json
 import re
 from uuid import UUID
 
@@ -25,6 +26,14 @@ from app.db.models import (
 )
 from app.ingestion.markdown import DocumentMetadata, MarkdownIngestionError, parse_markdown_document
 from app.ingestion.clinical_trials import ClinicalTrialIngestionError, parse_clinical_trial_document
+from app.ingestion.openfda import (
+    CHUNKER_VERSION as OPENFDA_CHUNKER_VERSION,
+    PARSER_VERSION as OPENFDA_PARSER_VERSION,
+    OpenFdaCanonicalizationError,
+    canonical_content_sha256,
+    chunk_openfda_label,
+    parse_cleaned_openfda_record,
+)
 from app.registry.pilot import PilotRecord
 
 
@@ -35,6 +44,7 @@ CLINICAL_TRIAL_LICENSE_NOTICE = (
     "ClinicalTrials.gov structured registration record. This source is limited to approved internal verification use; "
     "it is not clinical validation and does not constitute treatment guidance."
 )
+OPENFDA_ORGANIZATION = "U.S. Food and Drug Administration (OpenFDA)"
 
 
 class DocumentImportError(ValueError):
@@ -58,6 +68,18 @@ class DocumentImportCommand:
     effective_date: date
     publication_date: date | None
     language: str
+
+
+@dataclass(frozen=True)
+class OpenFdaImportCommand:
+    """One explicitly selected, previously cleaned OpenFDA NDJSON record."""
+
+    source_file_uri: str
+    source_sha256: str
+    source_bytes: bytes
+    license_notice: str
+    token_limit: int = 700
+    overlap_tokens: int = 100
 
 
 @dataclass(frozen=True)
@@ -277,6 +299,165 @@ async def import_clinical_trial_document(
         raise DocumentImportError(error.code, error.detail, job_id) from error
     except IntegrityError as error:
         detail = "The ClinicalTrials.gov document version conflicts with an existing immutable record."
+        await _mark_failed(session_factory, job_id, "document_version_conflict", detail)
+        raise DocumentImportError("document_version_conflict", detail, job_id) from error
+
+
+async def import_openfda_label(engine: AsyncEngine, command: OpenFdaImportCommand) -> ImportedDocument:
+    """Import exactly one selected cleaned OpenFDA record into the evidence chain."""
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", command.source_sha256):
+        raise DocumentImportError("invalid_source_checksum", "OpenFDA source_sha256 must be a 64-character SHA-256 hex digest.")
+    file_sha256 = sha256(command.source_bytes).hexdigest()
+    try:
+        payload = json.loads(command.source_bytes.decode("utf-8"))
+        label = parse_cleaned_openfda_record(payload)
+        parsed_chunks = chunk_openfda_label(label, command.token_limit, command.overlap_tokens)
+    except UnicodeDecodeError as error:
+        raise DocumentImportError("invalid_encoding", "OpenFDA cleaned record must be UTF-8 encoded.") from error
+    except json.JSONDecodeError as error:
+        raise DocumentImportError("invalid_openfda_json", "OpenFDA cleaned record must be valid JSON.") from error
+    except (OpenFdaCanonicalizationError, ValueError) as error:
+        raise DocumentImportError("invalid_openfda_record", str(error)) from error
+
+    manifest = {
+        "format": "openfda-cleaned-ndjson-record",
+        "source_file_uri": command.source_file_uri,
+        "source_sha256": command.source_sha256.lower(),
+        "file_sha256": file_sha256,
+        "label_id": label.label_id,
+        "set_id": label.set_id,
+        "version": label.version,
+        "effective_date": label.effective_date.isoformat(),
+        "canonical_content_sha256": canonical_content_sha256(label),
+        "parser_version": OPENFDA_PARSER_VERSION,
+        "chunker_version": OPENFDA_CHUNKER_VERSION,
+        "token_limit": command.token_limit,
+        "overlap_tokens": command.overlap_tokens,
+    }
+    async with session_factory.begin() as session:
+        job = IngestionJob(status=IngestionStatus.RUNNING, input_manifest=manifest, started_at=datetime.now(timezone.utc))
+        session.add(job)
+    job_id = job.id
+
+    try:
+        async with session_factory.begin() as session:
+            document_command = DocumentImportCommand(
+                source_file_uri=command.source_file_uri,
+                source_bytes=command.source_bytes,
+                title=label.title,
+                organization=OPENFDA_ORGANIZATION,
+                document_type=DocumentType.DRUG_LABEL,
+                source_url=label.source_url,
+                license_notice=command.license_notice,
+                version_label=f"{label.version}-{label.effective_date:%Y%m%d}",
+                effective_date=label.effective_date,
+                publication_date=None,
+                language="en",
+            )
+            source_document = await _get_or_create_source(session, document_command)
+            session.add(source_document)
+            await session.flush()
+            existing = await session.scalar(
+                select(DocumentVersion.id).where(
+                    DocumentVersion.source_document_id == source_document.id,
+                    DocumentVersion.file_sha256 == file_sha256,
+                )
+            )
+            if existing is not None:
+                raise DocumentImportError("duplicate_file", "This exact selected OpenFDA label has already been imported.")
+            document_version = DocumentVersion(
+                source_document_id=source_document.id,
+                version_label=document_command.version_label,
+                effective_date=label.effective_date,
+                publication_date=None,
+                language="en",
+                file_sha256=file_sha256,
+                source_file_uri=command.source_file_uri,
+                parser_version=OPENFDA_PARSER_VERSION,
+                status=DocumentVersionStatus.PARSED,
+            )
+            session.add(document_version)
+            await session.flush()
+
+            sections: OrderedDict[tuple[str, ...], Section] = OrderedDict()
+            for parsed_chunk in parsed_chunks:
+                if parsed_chunk.section_path not in sections:
+                    section = Section(
+                        document_version_id=document_version.id,
+                        ordinal=len(sections) + 1,
+                        heading=parsed_chunk.section_path[-1],
+                        section_path=list(parsed_chunk.section_path),
+                        page_start=None,
+                        page_end=None,
+                        content_type=parsed_chunk.content_type,
+                        text="",
+                    )
+                    sections[parsed_chunk.section_path] = section
+                    session.add(section)
+            await session.flush()
+            for ordinal, parsed_chunk in enumerate(parsed_chunks, start=1):
+                section = sections[parsed_chunk.section_path]
+                section.text = "\n\n".join(filter(None, (section.text, parsed_chunk.text)))
+                session.add(
+                    Chunk(
+                        citation_id=_citation_id(
+                            source_document.id,
+                            document_command.version_label,
+                            label.effective_date,
+                            "F",
+                            ordinal,
+                        ),
+                        document_version_id=document_version.id,
+                        section_id=section.id,
+                        ordinal=ordinal,
+                        text=parsed_chunk.text,
+                        token_count=parsed_chunk.token_count,
+                        page_start=None,
+                        page_end=None,
+                        source_locator={**parsed_chunk.source_locator, "label_id": label.label_id, "set_id": label.set_id},
+                    )
+                )
+            index_version = IndexVersion(
+                label=f"keyword-{document_version.id.hex[:12]}",
+                status=IndexStatus.PUBLISHED,
+                chunking_config={
+                    "strategy": OPENFDA_CHUNKER_VERSION,
+                    "respect_structure": True,
+                    "token_limit": command.token_limit,
+                    "overlap_tokens": command.overlap_tokens,
+                },
+                embedding_config=EMBEDDING_CONFIG,
+                document_count=1,
+                chunk_count=len(parsed_chunks),
+                published_at=datetime.now(timezone.utc),
+            )
+            session.add(index_version)
+            await session.flush()
+            job = await session.get(IngestionJob, job_id)
+            assert job is not None
+            job.document_version_id = document_version.id
+            job.index_version_id = index_version.id
+            job.status = IngestionStatus.SUCCEEDED
+            job.finished_at = datetime.now(timezone.utc)
+            document_version.status = DocumentVersionStatus.PUBLISHED
+            return ImportedDocument(
+                ingestion_id=job_id,
+                status=job.status,
+                document_version_id=document_version.id,
+                document_version_status=document_version.status,
+                index_version_id=index_version.id,
+                chunk_count=len(parsed_chunks),
+                error_code=None,
+                error_detail=None,
+                started_at=job.started_at,
+                finished_at=job.finished_at,
+            )
+    except DocumentImportError as error:
+        await _mark_failed(session_factory, job_id, error.code, error.detail)
+        raise DocumentImportError(error.code, error.detail, job_id) from error
+    except IntegrityError as error:
+        detail = "The OpenFDA label conflicts with an existing immutable document version."
         await _mark_failed(session_factory, job_id, "document_version_conflict", detail)
         raise DocumentImportError("document_version_conflict", detail, job_id) from error
 
