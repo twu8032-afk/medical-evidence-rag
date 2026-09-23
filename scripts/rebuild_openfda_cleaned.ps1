@@ -52,7 +52,7 @@ foreach ($directory in @($cleanedDirectory, $reportDirectory)) {
         Write-Host "Removing $directory"
         Remove-Item -LiteralPath $directory -Recurse -Force
     }
-    New-Item -ItemType Directory -LiteralPath $directory -Force | Out-Null
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
 
 Push-Location -LiteralPath $projectRoot
