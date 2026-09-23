@@ -19,7 +19,10 @@ def test_local_source_registry_defines_explicit_boundaries():
     assert by_source["clinicaltrials_gov"].allowed_uses == {"ingest", "index", "display_excerpt"}
     assert "SHA-256" in by_source["clinicaltrials_gov"].integrity_strategy
     assert by_source["openfda"].direct_bulk_ingestion_prohibited is True
-    assert by_source["openfda"].allowed_uses == set()
+    assert by_source["openfda"].approval_status == "approved_for_internal_research"
+    assert by_source["openfda"].allowed_uses == {"ingest", "index", "display_excerpt"}
+    assert by_source["openfda"].pilot_candidate is True
+    assert "Embedding" in by_source["openfda"].review_notes
     assert by_source["pmc"].approval_status == "pending_license_review"
     assert by_source["pmc"].pilot_candidate is False
     assert by_source["nmpa_udid"].candidate_document_type == "medical_device_identifier"
@@ -38,6 +41,9 @@ def test_registry_rejects_unsafe_source_boundaries(tmp_path, entry_update, messa
     payload = json.loads(REGISTRY_MANIFEST.read_text(encoding="utf-8"))
     entry = payload["entries"][1]
     entry.update(entry_update)
+    if entry_update.get("allowed_uses") == ["index"]:
+        entry["approval_status"] = "pending_license_review"
+        entry["pilot_candidate"] = False
     if entry_update.get("source_system") == "pmc":
         entry["local_path"] = "PMC"
         entry["rights_basis_url"] = "https://pmc.ncbi.nlm.nih.gov/about/faq/"

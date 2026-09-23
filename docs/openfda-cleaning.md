@@ -169,9 +169,11 @@ uv run --project apps/api python scripts\preflight_openfda_pilot.py `
 
 预检成功不表示获得授权。正式导入入口会拒绝 pending draft，且必须同时满足：source registry 已明确批准内部研究用途；`allowed_uses` 包含 `ingest`、`index` 和 `display_excerpt`；`pilot_candidate` 为 `true`；`direct_bulk_ingestion_prohibited` 仍为 `true`；以及存在一个冻结、哈希绑定 registry/candidate pool/selection draft 的正式 authorized pilot manifest。该 manifest 只能包含 3–5 条精确定位的记录，且始终禁止用于临床验证。
 
+2026-09-23 的人工授权已冻结在 `docs/source-pilots/openfda-controlled-pilot-v1.json`：仅含 5 条人工审阅记录，允许本地非临床证据核对中的 `ingest`、关键词 `index` 与 `display_excerpt`。它没有批准 `embedding`、外部模型传输、再分发、临床验证或直接全量导入；这些用途仍需独立审批。
+
 ## 单标签试点导入
 
-清洗并不等于允许入库。当前 `docs/source-registry.json` 中的 OpenFDA 快照仍为 `pending_license_review`，且明确禁止批量导入。因此，在完成来源使用审查、将该来源更新为允许 `ingest`、`index`、`display_excerpt` 的小型试点后，才能使用下方命令。不要以本命令绕过登记门禁。
+清洗并不等于允许入库。当前 `docs/source-registry.json` 仅对上述冻结的 5 条 OpenFDA 记录授予受控试点许可：允许 `ingest`、`index`、`display_excerpt`，并继续明确禁止批量导入。下方命令只能用于该正式 manifest 中的一条记录，不能绕过登记门禁或扩大到其他数据。
 
 该命令只会从一个已清洗 NDJSON 文件中按精确 `source_record_number` 读取一行，不会扫描或导入整份文件。它将 JSON/HTML 表格转换为可追溯表格块；段落和表格不会跨章节分块；超长表格按行拆分且每块重复表头。导入成功后，内容会进入现有不可变 `DocumentVersion -> Section -> Chunk -> citation_id` 链。
 
@@ -186,4 +188,4 @@ uv run --project apps/api python -m app.ingestion.openfda_pilot_cli `
   --overlap-tokens 100
 ```
 
-不要在当前 pending 阶段执行该命令。人工批准后，每次仍只运行 manifest 中的一条记录；CLI 会从 manifest 获取来源路径、来源 SHA-256 和许可说明，并拒绝未列入范围或 provenance 不匹配的记录。成功后可在 `/api/evidence/search?document_type=drug_label` 复核检索结果，并打开返回的 citation 核对字段定位符。
+每次仍只运行 manifest 中的一条记录；CLI 会从 manifest 获取来源路径、来源 SHA-256 和许可说明，并拒绝未列入范围或 provenance 不匹配的记录。成功后可在 `/api/evidence/search?document_type=drug_label` 复核检索结果，并打开返回的 citation 核对字段定位符。

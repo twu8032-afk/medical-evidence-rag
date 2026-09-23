@@ -7,7 +7,7 @@
   "not_for_clinical_validation": true,
   "source_snapshot": {
     "registry_schema_version": "v1",
-    "registry_sha256": "f8e53aeac2e4132b30122635471b33526829a21a22eb943666ba26e06ff18208",
+    "registry_sha256": "a56d7321b1e0bd72f6fb781a3fb8c26d6a427976a39342d837bd360295e638a6",
     "source_identifiers": ["clinicaltrials-api-sample-2026-09-20"],
     "pilot_manifest": "docs/source-pilots/clinicaltrials-v1.json",
     "records": [

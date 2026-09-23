@@ -14,6 +14,11 @@ from app.registry.openfda_pilot import (
 )
 
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+SOURCE_REGISTRY = REPOSITORY_ROOT / "docs" / "source-registry.json"
+OPENFDA_PILOT_MANIFEST = REPOSITORY_ROOT / "docs" / "source-pilots" / "openfda-controlled-pilot-v1.json"
+
+
 def cleaned_record(number: int) -> dict[str, object]:
     return {
         "source_record_number": number,
@@ -93,6 +98,10 @@ def write_selection_draft(tmp_path: Path) -> tuple[Path, Path, list[dict[str, ob
 
 
 def write_authorized_manifest(tmp_path: Path, registry: Path, selected: list[dict[str, object]]) -> Path:
+    candidate_pool = tmp_path / "candidate-pool.jsonl"
+    candidate_pool.write_text('{"synthetic": "candidate-pool"}\n', encoding="utf-8")
+    selection_draft = tmp_path / "selection-draft.json"
+    selection_draft.write_text('{"synthetic": "selection-draft"}\n', encoding="utf-8")
     manifest = tmp_path / "authorized-pilot.json"
     manifest.write_text(
         json.dumps(
@@ -100,12 +109,22 @@ def write_authorized_manifest(tmp_path: Path, registry: Path, selected: list[dic
                 "not_for_clinical_validation": True,
                 "authorization_status": "authorized_for_controlled_pilot",
                 "ingestion_permitted": True,
+                "authorized_uses": ["ingest", "index", "display_excerpt"],
+                "prohibited_uses": [
+                    "embedding",
+                    "external_model_transmission",
+                    "redistribute",
+                    "clinical_validation",
+                    "direct_bulk_ingestion",
+                ],
                 "license_notice": "Synthetic authorized OpenFDA pilot for tests only.",
                 "source_snapshot": {
                     "registry_identifier": "openfda-drug-label-snapshot-2026-09-20",
                     "registry_sha256": sha256(registry.read_bytes()).hexdigest(),
-                    "candidate_pool_sha256": "b" * 64,
-                    "selection_draft_sha256": "c" * 64,
+                    "candidate_pool": candidate_pool.name,
+                    "candidate_pool_sha256": sha256(candidate_pool.read_bytes()).hexdigest(),
+                    "selection_draft": selection_draft.name,
+                    "selection_draft_sha256": sha256(selection_draft.read_bytes()).hexdigest(),
                 },
                 "records": selected,
             }
@@ -121,7 +140,7 @@ def test_authorized_openfda_pilot_pins_registry_and_exact_record(tmp_path):
     registry.write_text('{"synthetic": true}', encoding="utf-8")
     manifest = write_authorized_manifest(tmp_path, registry, selected)
 
-    pilot = load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry)
+    pilot = load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry, tmp_path)
     selected_bytes = next(source.open("rb"))
     authorized = authorize_openfda_record(pilot, tmp_path, source, 1, selected_bytes)
 
@@ -141,14 +160,66 @@ def test_authorized_openfda_pilot_rejects_pending_manifest_and_tampered_record(t
     manifest.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(OpenFdaPilotAuthorizationError, match="not authorized"):
-        load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry)
+        load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry, tmp_path)
 
     manifest = write_authorized_manifest(tmp_path, registry, selected)
-    pilot = load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry)
+    pilot = load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry, tmp_path)
     tampered = json.loads(next(source.open("rb")))
     tampered["metadata"]["id"] = "changed-label"
     with pytest.raises(OpenFdaPilotAuthorizationError, match="does not match"):
         authorize_openfda_record(pilot, tmp_path, source, 1, json.dumps(tampered).encode("utf-8"))
+
+
+def test_authorized_openfda_pilot_rejects_changed_candidate_pool(tmp_path):
+    _, _, selected = write_selection_draft(tmp_path)
+    registry = tmp_path / "source-registry.json"
+    registry.write_text('{"synthetic": true}', encoding="utf-8")
+    manifest = write_authorized_manifest(tmp_path, registry, selected)
+    (tmp_path / "candidate-pool.jsonl").write_text('{"changed": true}\n', encoding="utf-8")
+
+    with pytest.raises(OpenFdaPilotAuthorizationError, match="candidate_pool revision"):
+        load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry, tmp_path)
+
+
+def test_authorized_openfda_pilot_rejects_embedding_without_a_separate_gate(tmp_path):
+    _, _, selected = write_selection_draft(tmp_path)
+    registry = tmp_path / "source-registry.json"
+    registry.write_text('{"synthetic": true}', encoding="utf-8")
+    manifest = write_authorized_manifest(tmp_path, registry, selected)
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    payload["authorized_uses"].append("embedding")
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(OpenFdaPilotAuthorizationError, match="authorize only"):
+        load_openfda_authorized_pilot(manifest, (approved_registry_entry(),), registry, tmp_path)
+
+
+def test_real_openfda_pilot_manifest_is_bounded_and_explicitly_excludes_embedding():
+    required_artifacts = (
+        SOURCE_REGISTRY,
+        OPENFDA_PILOT_MANIFEST,
+        REPOSITORY_ROOT / "data" / "openfda-pilot" / "selection" / "openfda-controlled-pilot-v1.draft.json",
+        REPOSITORY_ROOT / "data" / "openfda-pilot" / "candidates" / "candidate-pool-balanced.jsonl",
+        REPOSITORY_ROOT / "source" / "_registry" / "OpenFDA",
+    )
+    if not all(path.exists() for path in required_artifacts):
+        pytest.skip("OpenFDA controlled-pilot artifacts are local inputs outside the repository.")
+
+    from app.registry.catalog import load_source_registry
+
+    registry_entries = load_source_registry(SOURCE_REGISTRY, registry_root=REPOSITORY_ROOT / "source" / "_registry")
+    pilot = load_openfda_authorized_pilot(
+        OPENFDA_PILOT_MANIFEST,
+        registry_entries,
+        SOURCE_REGISTRY,
+        REPOSITORY_ROOT,
+    )
+    manifest = json.loads(OPENFDA_PILOT_MANIFEST.read_text(encoding="utf-8"))
+
+    assert len(pilot.records) == 5
+    assert manifest["authorized_uses"] == ["ingest", "index", "display_excerpt"]
+    assert "embedding" in manifest["prohibited_uses"]
+    assert "direct_bulk_ingestion" in manifest["prohibited_uses"]
 
 
 def test_pending_openfda_preflight_is_read_only_and_preserves_provenance(tmp_path):

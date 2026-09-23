@@ -13,6 +13,9 @@ from app.registry.catalog import APPROVED_FOR_INTERNAL_RESEARCH, SourceRegistryE
 
 OPENFDA_REGISTRY_IDENTIFIER = "openfda-drug-label-snapshot-2026-09-20"
 REQUIRED_USES = frozenset({"ingest", "index", "display_excerpt"})
+REQUIRED_PROHIBITED_USES = frozenset(
+    {"embedding", "external_model_transmission", "redistribute", "clinical_validation", "direct_bulk_ingestion"}
+)
 
 
 class OpenFdaPilotAuthorizationError(ValueError):
@@ -107,10 +110,23 @@ def _read_manifest(path: Path) -> dict[str, Any]:
     return payload
 
 
+def _project_file(project_root: Path, value: object, field: str) -> Path:
+    relative_path = _relative_path(_require_string({field: value}, field))
+    resolved_path = (project_root / relative_path).resolve()
+    try:
+        resolved_path.relative_to(project_root.resolve())
+    except ValueError as error:
+        raise OpenFdaPilotAuthorizationError(f"OpenFDA pilot field '{field}' must remain inside the project root.") from error
+    if not resolved_path.is_file():
+        raise OpenFdaPilotAuthorizationError(f"OpenFDA pilot file is unavailable: {relative_path}")
+    return resolved_path
+
+
 def load_openfda_authorized_pilot(
     path: Path,
     registry_entries: tuple[SourceRegistryEntry, ...],
     registry_manifest_path: Path,
+    project_root: Path,
 ) -> OpenFdaAuthorizedPilot:
     """Load a 3-5 record manifest after the registry has been explicitly approved."""
     payload = _read_manifest(path)
@@ -120,6 +136,12 @@ def load_openfda_authorized_pilot(
         raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest is not authorized for controlled ingestion.")
     if payload.get("ingestion_permitted") is not True:
         raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest does not permit ingestion.")
+    authorized_uses = payload.get("authorized_uses")
+    if not isinstance(authorized_uses, list) or frozenset(authorized_uses) != REQUIRED_USES:
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest must authorize only ingest, index, and display_excerpt.")
+    prohibited_uses = payload.get("prohibited_uses")
+    if not isinstance(prohibited_uses, list) or not REQUIRED_PROHIBITED_USES.issubset(prohibited_uses):
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest must explicitly prohibit embedding and out-of-scope uses.")
     source_snapshot = payload.get("source_snapshot")
     if not isinstance(source_snapshot, dict):
         raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest requires a source_snapshot object.")
@@ -129,8 +151,14 @@ def load_openfda_authorized_pilot(
     expected_registry_sha256 = sha256(registry_manifest_path.read_bytes()).hexdigest()
     if source_snapshot.get("registry_sha256") != expected_registry_sha256:
         raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest is not pinned to the current source registry revision.")
-    for field in ("candidate_pool_sha256", "selection_draft_sha256"):
-        _require_sha256(source_snapshot.get(field), field)
+    for path_field, hash_field in (
+        ("candidate_pool", "candidate_pool_sha256"),
+        ("selection_draft", "selection_draft_sha256"),
+    ):
+        artifact_path = _project_file(project_root, source_snapshot.get(path_field), path_field)
+        expected_hash = _require_sha256(source_snapshot.get(hash_field), hash_field)
+        if sha256(artifact_path.read_bytes()).hexdigest() != expected_hash:
+            raise OpenFdaPilotAuthorizationError(f"OpenFDA pilot manifest is not pinned to the current {path_field} revision.")
     records_payload = payload.get("records")
     if not isinstance(records_payload, list) or not 3 <= len(records_payload) <= 5:
         raise OpenFdaPilotAuthorizationError("OpenFDA authorized pilot must contain between three and five records.")

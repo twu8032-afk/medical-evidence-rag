@@ -59,6 +59,7 @@ async def _run(args: argparse.Namespace) -> int:
             args.authorized_pilot_manifest,
             registry_entries,
             settings.source_registry_manifest_path,
+            settings.source_registry_manifest_path.parent.parent,
         )
         record = authorize_openfda_record(
             pilot,

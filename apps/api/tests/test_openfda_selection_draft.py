@@ -152,7 +152,7 @@ def test_selection_draft_refuses_to_overwrite_existing_draft(tmp_path):
         draft_tool.write_draft(output, draft)
 
 
-def test_controlled_pilot_selection_keeps_authorization_pending_and_provenance_complete():
+def test_historical_openfda_selection_draft_keeps_pending_review_provenance():
     required_artifacts = (CONTROLLED_PILOT_DRAFT, CONTROLLED_PILOT_POOL, SOURCE_REGISTRY)
     if not all(path.exists() for path in required_artifacts):
         pytest.skip("Controlled-pilot artifacts are local, ignored review inputs.")
@@ -195,8 +195,9 @@ def test_controlled_pilot_selection_keeps_authorization_pending_and_provenance_c
 
     registry = json.loads(SOURCE_REGISTRY.read_text(encoding="utf-8"))
     openfda = next(entry for entry in registry["entries"] if entry["identifier"] == draft["source_snapshot"]["registry_identifier"])
-    assert openfda["approval_status"] == "pending_license_review"
-    assert openfda["allowed_uses"] == []
+    assert openfda["approval_status"] == "approved_for_internal_research"
+    assert openfda["allowed_uses"] == ["ingest", "index", "display_excerpt"]
+    assert openfda["pilot_candidate"] is True
     assert openfda["direct_bulk_ingestion_prohibited"] is True
 
 

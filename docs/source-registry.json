@@ -29,13 +29,13 @@
       "integrity_strategy": "Record the source archive name, upstream snapshot metadata, reproducible selection rule, and SHA-256 of every selected extracted label; do not hash or ingest the full local snapshot during routine checks.",
       "content_format": "openfda-drug-label-json",
       "candidate_document_type": "drug_label",
-      "approval_status": "pending_license_review",
-      "allowed_uses": [],
+      "approval_status": "approved_for_internal_research",
+      "allowed_uses": ["ingest", "index", "display_excerpt"],
       "rights_basis_url": "https://open.fda.gov/terms/",
-      "review_status": "pending-snapshot-and-use-review",
-      "review_notes": "This is a large source snapshot. It must not be directly bulk-ingested. A later review must create a small reproducible subset with recorded query criteria, source identifiers, snapshot metadata, and a confirmed usage basis.",
+      "review_status": "controlled-five-record-pilot-authorized",
+      "review_notes": "Authorized only for the frozen five-record local controlled pilot in docs/source-pilots/openfda-controlled-pilot-v1.json. Allowed uses are ingest, keyword indexing, and display_excerpt for non-clinical evidence review. Direct bulk ingestion of this large snapshot remains prohibited. Embedding, external model transmission, redistribution, clinical validation, and any record outside the frozen manifest require separate review and authorization.",
       "direct_bulk_ingestion_prohibited": true,
-      "pilot_candidate": false
+      "pilot_candidate": true
     },
     {
       "identifier": "pmc-pdf-candidate-set-2026-09-20",
