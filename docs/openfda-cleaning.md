@@ -111,6 +111,32 @@ uv run --project apps/api python scripts\review_openfda.py `
 
 不传 `--output` 时，审阅 Markdown 会输出到终端；传入时只写入该明确指定的路径。审阅文档保留源文件名、`source_record_number`、`id`、`set_id`、`version`、`effective_time` 和 `content_sha256`。它将 `paragraph`、`list`、`item`、`br`、`linkHtml` 等标记转换为可读文本，并尝试将简单、无合并单元格且表头明确的 HTML 表格渲染为 Markdown。遇到 `colspan`、`rowspan`、缺少表头或不规则列数等不能可靠保持语义的表格时，会明确提示并保留原始 HTML，而不会猜测列关系。
 
+## 批量生成候选审阅包
+
+对已生成的候选池，可复用同一渲染逻辑批量生成审阅 Markdown。此模式只读取候选池和相应的清洗 NDJSON；不会修改 NDJSON、访问数据库、调用 API 或调用 Embedding。输出固定到 `data/openfda-pilot/reviews/`：
+
+```powershell
+uv run --project apps/api python scripts\review_openfda.py `
+  --candidate-pool "data\openfda-pilot\candidates\candidate-pool-balanced.jsonl"
+```
+
+每个审阅文件名由清洗 NDJSON 文件名与零填充 `source_record_number` 组成，例如 `drug-label-0001-of-0014-record-000001.md`，因此不同来源文件中的同一记录号也不会互相覆盖。每份 Markdown 同时保留单条记录的 `content_sha256`，以及候选池带来的 `source_sha256`、`cleaner_version` 和完整候选 `source_file`。
+
+批处理会在写文件前检查候选池重复的 `source_file + source_record_number`、稳定文件名冲突和候选元数据与当前 NDJSON 的不一致；任一条无法定位或渲染时会报出具体候选并停止。它不会覆盖已有审阅文件。若目录中已有手工生成的同名 review，请先人工核对后移走或使用一个明确的备用 `--review-dir`，再重新执行批处理。
+
+## 创建受控试点选择草案
+
+完成候选审阅后，先创建“待人工选择、待许可证审查”的草案，而不是直接创建可导入的试点清单。草案冻结候选池和当前来源登记的 SHA-256，逐条核对 review 中的 provenance，并默认 `ingestion_permitted: false`、`requested_uses: []`。它不会修改 `source-registry.json`、不会改变 OpenFDA 的 `pending_license_review` 状态，也不会触发导入、索引、API 或 Embedding：
+
+```powershell
+uv run --project apps/api python scripts\create_openfda_selection_draft.py `
+  --candidate-pool "data\openfda-pilot\candidates\candidate-pool-balanced.jsonl" `
+  --review-dir "data\openfda-pilot\reviews" `
+  --output "data\openfda-pilot\selection\openfda-controlled-pilot-v1.draft.json"
+```
+
+草案会保留全部 14 条候选，供人工从中选定 3–5 条。对每个最终选中的记录，人工必须填写 `selection_rationale`、`terms_and_use_review`、`requested_uses`、`reviewer` 和 `reviewed_on`；然后单独确认 OpenFDA 当前条款与本地 MVP 的使用边界。只有来源登记被明确更新为允许 `ingest`、`index`、`display_excerpt` 的受控试点后，才可以创建正式 manifest 并逐条执行导入。
+
 ## 下一步，不在本命令中执行
 
 1. 从已清洗 NDJSON 中按可复现规则选择少量药品标签，而不是将全部记录送入模型。

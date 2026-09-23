@@ -43,6 +43,27 @@ def write_ndjson(tmp_path, record: dict[str, object]) -> Path:
     return source
 
 
+def write_candidate_pool(tmp_path, source: Path, *, record_number: int = 7) -> Path:
+    pool = tmp_path / "candidate-pool.jsonl"
+    pool.write_text(
+        json.dumps(
+            {
+                "source_file": source.name,
+                "source_record_number": record_number,
+                "id": "label-id",
+                "set_id": "set-id",
+                "version": "3",
+                "effective_time": "20260922",
+                "source_sha256": "b" * 64,
+                "cleaner_version": "openfda-label-cleaner-v1",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return pool
+
+
 def test_review_exactly_reads_and_renders_provenance_sections_lists_entities_links_and_tables(tmp_path):
     source = write_ndjson(tmp_path, sample_record())
     before = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -90,3 +111,54 @@ def test_review_handles_malformed_markup_and_missing_record_without_crashing(tmp
 
     with pytest.raises(ValueError, match="not found"):
         review.selected_record(source, 8)
+
+
+def test_review_batch_reads_candidate_pool_renders_provenance_and_never_changes_ndjson(tmp_path):
+    source = write_ndjson(tmp_path, sample_record())
+    pool = write_candidate_pool(tmp_path, source)
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+
+    entries = review.read_candidate_pool(pool, project_root=tmp_path)
+    rendered = review.render_candidate_reviews(entries)
+    output_dir = tmp_path / "reviews"
+    assert review.write_candidate_reviews(output_dir, rendered) == 1
+
+    output = output_dir / "drug-label-record-000007.md"
+    document = output.read_text(encoding="utf-8")
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    assert "- source_file: drug-label.ndjson" in document
+    assert "- source_record_number: 7" in document
+    assert "- id: label-id" in document
+    assert "- set_id: set-id" in document
+    assert "- version: 3" in document
+    assert "- effective_time: 20260922" in document
+    assert "- content_sha256: " + "a" * 64 in document
+    assert "- source_sha256: " + "b" * 64 in document
+    assert "- cleaner_version: openfda-label-cleaner-v1" in document
+
+
+def test_review_batch_rejects_duplicate_record_and_existing_output(tmp_path):
+    source = write_ndjson(tmp_path, sample_record())
+    pool = write_candidate_pool(tmp_path, source)
+    duplicate = pool.read_text(encoding="utf-8")
+    pool.write_text(duplicate + duplicate, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="duplicates source_file and source_record_number"):
+        review.read_candidate_pool(pool, project_root=tmp_path)
+
+    pool.write_text(duplicate, encoding="utf-8")
+    reviews = review.render_candidate_reviews(review.read_candidate_pool(pool, project_root=tmp_path))
+    output_dir = tmp_path / "reviews"
+    output_dir.mkdir()
+    (output_dir / "drug-label-record-000007.md").write_text("existing", encoding="utf-8")
+    with pytest.raises(ValueError, match="will not be overwritten"):
+        review.write_candidate_reviews(output_dir, reviews)
+
+
+def test_review_batch_reports_the_specific_candidate_when_one_record_cannot_be_rendered(tmp_path):
+    source = write_ndjson(tmp_path, sample_record())
+    pool = write_candidate_pool(tmp_path, source, record_number=8)
+
+    entries = review.read_candidate_pool(pool, project_root=tmp_path)
+    with pytest.raises(ValueError, match=r"Unable to render candidate drug-label\.ndjson#8"):
+        review.render_candidate_reviews(entries)

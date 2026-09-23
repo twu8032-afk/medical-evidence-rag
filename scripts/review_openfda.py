@@ -41,6 +41,39 @@ WHITESPACE = re.compile(r"[ \t]+")
 EXCESS_NEWLINES = re.compile(r"\n{3,}")
 
 
+class CandidatePoolEntry:
+    """One auditable request to render a cleaned OpenFDA record for review."""
+
+    def __init__(
+        self,
+        *,
+        source_file: str,
+        source_path: Path,
+        source_record_number: int,
+        label_id: str,
+        set_id: str,
+        version: str,
+        effective_time: str,
+        source_sha256: str,
+        cleaner_version: str,
+        title: str = "OpenFDA drug label",
+        signal_fields: tuple[str, ...] = (),
+        has_html_table: bool = False,
+    ) -> None:
+        self.source_file = source_file
+        self.source_path = source_path
+        self.source_record_number = source_record_number
+        self.label_id = label_id
+        self.set_id = set_id
+        self.version = version
+        self.effective_time = effective_time
+        self.source_sha256 = source_sha256
+        self.cleaner_version = cleaner_version
+        self.title = title
+        self.signal_fields = signal_fields
+        self.has_html_table = has_html_table
+
+
 def selected_record(source: Path, record_number: int) -> dict[str, Any]:
     """Read one exact source_record_number without changing the NDJSON file."""
     if record_number < 1:
@@ -239,7 +272,11 @@ def _review_text(value: object) -> str:
     return str(value) if value is not None else ""
 
 
-def render_review(payload: dict[str, Any], source: Path) -> str:
+def render_review(
+    payload: dict[str, Any],
+    source: Path,
+    additional_provenance: dict[str, str] | None = None,
+) -> str:
     """Create a provenance-preserving human review document for one cleaned record."""
     retrieval_fields = payload.get("retrieval_fields")
     metadata = payload.get("metadata")
@@ -263,6 +300,8 @@ def render_review(payload: dict[str, Any], source: Path) -> str:
         "effective_time": _first_string(metadata.get("effective_time")) or "(missing)",
         "content_sha256": _first_string(payload.get("content_sha256")) or "(missing)",
     }
+    if additional_provenance:
+        provenance.update(additional_provenance)
     lines = [f"# {title}", "", "## Source", ""]
     lines.extend(f"- {field}: {value}" for field, value in provenance.items())
     lines.extend(["", "## Candidate signals", ""])
@@ -328,11 +367,156 @@ def write_review(output: Path, document: str) -> None:
         raise
 
 
+def _candidate_string(payload: dict[str, object], field: str, line_number: int) -> str:
+    value = payload.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Candidate pool line {line_number} requires a non-empty {field!r} string.")
+    return value.strip()
+
+
+def _candidate_record_number(payload: dict[str, object], line_number: int) -> int:
+    value = payload.get("source_record_number")
+    if not isinstance(value, int) or value < 1:
+        raise ValueError(f"Candidate pool line {line_number} requires a positive source_record_number.")
+    return value
+
+
+def review_filename(entry: CandidatePoolEntry) -> str:
+    """Produce a stable readable name while retaining the source and record identity."""
+    source_name = re.sub(r"[^A-Za-z0-9._-]+", "-", entry.source_path.stem).strip(".-") or "openfda-label"
+    return f"{source_name}-record-{entry.source_record_number:06d}.md"
+
+
+def read_candidate_pool(candidate_pool: Path, project_root: Path | None = None) -> tuple[CandidatePoolEntry, ...]:
+    """Read an auditable candidate JSONL file without reading or changing its NDJSON sources."""
+    root = (project_root or Path.cwd()).resolve()
+    entries: list[CandidatePoolEntry] = []
+    seen_records: set[tuple[Path, int]] = set()
+    seen_targets: dict[str, int] = {}
+    try:
+        with candidate_pool.open("r", encoding="utf-8") as pool_file:
+            for line_number, line in enumerate(pool_file, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    payload = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"Invalid JSON in candidate pool line {line_number}.") from error
+                if not isinstance(payload, dict):
+                    raise ValueError(f"Candidate pool line {line_number} must be a JSON object.")
+                source_file = _candidate_string(payload, "source_file", line_number)
+                source_path = Path(source_file)
+                if not source_path.is_absolute():
+                    source_path = root / source_path
+                entry = CandidatePoolEntry(
+                    source_file=source_file,
+                    source_path=source_path.resolve(),
+                    source_record_number=_candidate_record_number(payload, line_number),
+                    label_id=_candidate_string(payload, "id", line_number),
+                    set_id=_candidate_string(payload, "set_id", line_number),
+                    version=_candidate_string(payload, "version", line_number),
+                    effective_time=_candidate_string(payload, "effective_time", line_number),
+                    source_sha256=_candidate_string(payload, "source_sha256", line_number),
+                    cleaner_version=_candidate_string(payload, "cleaner_version", line_number),
+                    title=_candidate_string(payload, "title", line_number) if "title" in payload else "OpenFDA drug label",
+                    signal_fields=tuple(
+                        field for field in payload.get("signal_fields", []) if isinstance(field, str) and field.strip()
+                    ),
+                    has_html_table=payload.get("has_html_table") is True,
+                )
+                record_key = (entry.source_path, entry.source_record_number)
+                if record_key in seen_records:
+                    raise ValueError(
+                        f"Candidate pool line {line_number} duplicates source_file and source_record_number: "
+                        f"{entry.source_file}#{entry.source_record_number}."
+                    )
+                target_name = review_filename(entry)
+                if target_name in seen_targets:
+                    raise ValueError(
+                        f"Candidate pool line {line_number} conflicts with line {seen_targets[target_name]}: "
+                        f"both would write {target_name}."
+                    )
+                seen_records.add(record_key)
+                seen_targets[target_name] = line_number
+                entries.append(entry)
+    except OSError as error:
+        raise ValueError(f"Unable to read candidate pool: {candidate_pool}") from error
+    if not entries:
+        raise ValueError(f"Candidate pool contains no records: {candidate_pool}")
+    return tuple(entries)
+
+
+def _assert_candidate_matches_record(entry: CandidatePoolEntry, payload: dict[str, Any]) -> None:
+    """Reject stale or mismatched candidate metadata before producing a review."""
+    metadata = payload.get("metadata")
+    if not isinstance(metadata, dict):
+        raise ValueError(f"Candidate {entry.source_file}#{entry.source_record_number} has no metadata object.")
+    actual = {
+        "id": _first_string(metadata.get("id")),
+        "set_id": _first_string(metadata.get("set_id")),
+        "version": _first_string(metadata.get("version")),
+        "effective_time": _first_string(metadata.get("effective_time")),
+    }
+    expected = {
+        "id": entry.label_id,
+        "set_id": entry.set_id,
+        "version": entry.version,
+        "effective_time": entry.effective_time,
+    }
+    for field, expected_value in expected.items():
+        if actual[field] != expected_value:
+            raise ValueError(
+                f"Candidate {entry.source_file}#{entry.source_record_number} does not match {field}: "
+                f"pool={expected_value!r}, NDJSON={actual[field]!r}."
+            )
+
+
+def render_candidate_reviews(entries: tuple[CandidatePoolEntry, ...]) -> tuple[tuple[Path, str], ...]:
+    """Render all requested reviews before writing any files, so record failures are explicit."""
+    rendered: list[tuple[Path, str]] = []
+    for entry in entries:
+        try:
+            payload = selected_record(entry.source_path, entry.source_record_number)
+            _assert_candidate_matches_record(entry, payload)
+            document = render_review(
+                payload,
+                entry.source_path,
+                {
+                    "source_file": entry.source_file,
+                    "source_sha256": entry.source_sha256,
+                    "cleaner_version": entry.cleaner_version,
+                },
+            )
+        except ValueError as error:
+            raise ValueError(f"Unable to render candidate {entry.source_file}#{entry.source_record_number}: {error}") from error
+        rendered.append((Path(review_filename(entry)), document))
+    return tuple(rendered)
+
+
+def write_candidate_reviews(output_dir: Path, reviews: tuple[tuple[Path, str], ...]) -> int:
+    """Write a prepared review batch only when no output file would be overwritten."""
+    destinations = tuple(output_dir / relative_path for relative_path, _ in reviews)
+    existing = [destination for destination in destinations if destination.exists()]
+    if existing:
+        raise ValueError(f"Review output already exists and will not be overwritten: {existing[0]}")
+    for destination, (_, document) in zip(destinations, reviews, strict=True):
+        write_review(destination, document)
+    return len(reviews)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Render one cleaned OpenFDA label as human-readable Markdown.")
-    parser.add_argument("--input", required=True, type=Path, help="One cleaned .ndjson file. It is never modified.")
-    parser.add_argument("--record-number", required=True, type=int, help="Exact positive source_record_number to review.")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--input", type=Path, help="One cleaned .ndjson file. It is never modified.")
+    mode.add_argument("--candidate-pool", type=Path, help="JSONL candidate pool to render as a non-overwriting review batch.")
+    parser.add_argument("--record-number", type=int, help="Exact positive source_record_number to review with --input.")
     parser.add_argument("--output", type=Path, help="Optional explicit Markdown output path. Otherwise print to stdout.")
+    parser.add_argument(
+        "--review-dir",
+        type=Path,
+        default=Path("data/openfda-pilot/reviews"),
+        help="Output directory for --candidate-pool reviews (default: data/openfda-pilot/reviews).",
+    )
     return parser.parse_args()
 
 
@@ -341,14 +525,24 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
-        if args.output is not None and args.output.resolve() == args.input.resolve():
-            raise ValueError("output path must not overwrite the input NDJSON file.")
-        document = render_review(selected_record(args.input, args.record_number), args.input)
-        if args.output is None:
-            print(document, end="")
+        if args.candidate_pool is not None:
+            if args.output is not None:
+                raise ValueError("--output cannot be used with --candidate-pool; use --review-dir instead.")
+            entries = read_candidate_pool(args.candidate_pool)
+            reviews = render_candidate_reviews(entries)
+            count = write_candidate_reviews(args.review_dir, reviews)
+            print(f"Wrote {count} review file(s) to {args.review_dir}.")
         else:
-            write_review(args.output, document)
-            print(f"Wrote review to {args.output}.")
+            if args.record_number is None:
+                raise ValueError("--record-number is required with --input.")
+            if args.output is not None and args.output.resolve() == args.input.resolve():
+                raise ValueError("output path must not overwrite the input NDJSON file.")
+            document = render_review(selected_record(args.input, args.record_number), args.input)
+            if args.output is None:
+                print(document, end="")
+            else:
+                write_review(args.output, document)
+                print(f"Wrote review to {args.output}.")
     except (OSError, ValueError) as error:
         print(f"Review failed: {error}")
         return 1
