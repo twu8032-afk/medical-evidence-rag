@@ -1,0 +1,198 @@
+"""Validate a bounded, explicitly authorized OpenFDA controlled pilot."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from app.registry.catalog import APPROVED_FOR_INTERNAL_RESEARCH, SourceRegistryEntry
+
+
+OPENFDA_REGISTRY_IDENTIFIER = "openfda-drug-label-snapshot-2026-09-20"
+REQUIRED_USES = frozenset({"ingest", "index", "display_excerpt"})
+
+
+class OpenFdaPilotAuthorizationError(ValueError):
+    """Raised when an OpenFDA pilot import lacks an explicit authorization boundary."""
+
+
+@dataclass(frozen=True)
+class OpenFdaPilotRecord:
+    source_file: str
+    source_record_number: int
+    label_id: str
+    set_id: str
+    version: str
+    effective_time: str
+    content_sha256: str
+    source_sha256: str
+    cleaner_version: str
+
+
+@dataclass(frozen=True)
+class OpenFdaAuthorizedPilot:
+    registry_identifier: str
+    manifest_sha256: str
+    license_notice: str
+    records: tuple[OpenFdaPilotRecord, ...]
+
+
+def _require_string(payload: dict[str, object], field: str) -> str:
+    value = payload.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise OpenFdaPilotAuthorizationError(f"OpenFDA pilot field '{field}' must be a non-empty string.")
+    return value
+
+
+def _require_sha256(value: object, field: str) -> str:
+    result = _require_string({field: value}, field).lower()
+    if len(result) != 64 or any(character not in "0123456789abcdef" for character in result):
+        raise OpenFdaPilotAuthorizationError(f"OpenFDA pilot field '{field}' must be a lowercase SHA-256 digest.")
+    return result
+
+
+def _relative_path(value: str) -> str:
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise OpenFdaPilotAuthorizationError("OpenFDA source_file must be a non-empty project-relative path.")
+    return path.as_posix()
+
+
+def _record_from_payload(payload: object) -> OpenFdaPilotRecord:
+    if not isinstance(payload, dict):
+        raise OpenFdaPilotAuthorizationError("Every OpenFDA pilot record must be an object.")
+    record_number = payload.get("source_record_number")
+    if not isinstance(record_number, int) or record_number < 1:
+        raise OpenFdaPilotAuthorizationError("OpenFDA source_record_number must be a positive integer.")
+    return OpenFdaPilotRecord(
+        source_file=_relative_path(_require_string(payload, "source_file")),
+        source_record_number=record_number,
+        label_id=_require_string(payload, "id"),
+        set_id=_require_string(payload, "set_id"),
+        version=_require_string(payload, "version"),
+        effective_time=_require_string(payload, "effective_time"),
+        content_sha256=_require_sha256(payload.get("content_sha256"), "content_sha256"),
+        source_sha256=_require_sha256(payload.get("source_sha256"), "source_sha256"),
+        cleaner_version=_require_string(payload, "cleaner_version"),
+    )
+
+
+def _authorized_registry_entry(registry_entries: tuple[SourceRegistryEntry, ...]) -> SourceRegistryEntry:
+    entry = next((item for item in registry_entries if item.identifier == OPENFDA_REGISTRY_IDENTIFIER), None)
+    if entry is None:
+        raise OpenFdaPilotAuthorizationError("OpenFDA source registry entry is missing.")
+    if entry.source_system != "openfda":
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot must reference the OpenFDA source registry entry.")
+    if entry.approval_status != APPROVED_FOR_INTERNAL_RESEARCH:
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot requires registry approval for internal research.")
+    if not entry.pilot_candidate or not REQUIRED_USES.issubset(entry.allowed_uses):
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot requires explicit ingest, index, and display_excerpt authorization.")
+    if not entry.direct_bulk_ingestion_prohibited:
+        raise OpenFdaPilotAuthorizationError("OpenFDA controlled pilots must keep direct bulk ingestion prohibited.")
+    return entry
+
+
+def _read_manifest(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise OpenFdaPilotAuthorizationError(f"Unable to read OpenFDA pilot manifest: {path}") from error
+    except json.JSONDecodeError as error:
+        raise OpenFdaPilotAuthorizationError(f"OpenFDA pilot manifest is not valid JSON: {path}") from error
+    if not isinstance(payload, dict):
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest root must be an object.")
+    return payload
+
+
+def load_openfda_authorized_pilot(
+    path: Path,
+    registry_entries: tuple[SourceRegistryEntry, ...],
+    registry_manifest_path: Path,
+) -> OpenFdaAuthorizedPilot:
+    """Load a 3-5 record manifest after the registry has been explicitly approved."""
+    payload = _read_manifest(path)
+    if payload.get("not_for_clinical_validation") is not True:
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilots must explicitly forbid clinical validation use.")
+    if payload.get("authorization_status") != "authorized_for_controlled_pilot":
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest is not authorized for controlled ingestion.")
+    if payload.get("ingestion_permitted") is not True:
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest does not permit ingestion.")
+    source_snapshot = payload.get("source_snapshot")
+    if not isinstance(source_snapshot, dict):
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest requires a source_snapshot object.")
+    registry = _authorized_registry_entry(registry_entries)
+    if source_snapshot.get("registry_identifier") != registry.identifier:
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest registry identifier does not match the registry.")
+    expected_registry_sha256 = sha256(registry_manifest_path.read_bytes()).hexdigest()
+    if source_snapshot.get("registry_sha256") != expected_registry_sha256:
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest is not pinned to the current source registry revision.")
+    for field in ("candidate_pool_sha256", "selection_draft_sha256"):
+        _require_sha256(source_snapshot.get(field), field)
+    records_payload = payload.get("records")
+    if not isinstance(records_payload, list) or not 3 <= len(records_payload) <= 5:
+        raise OpenFdaPilotAuthorizationError("OpenFDA authorized pilot must contain between three and five records.")
+    records = tuple(_record_from_payload(item) for item in records_payload)
+    keys = {(record.source_file, record.source_record_number) for record in records}
+    if len(keys) != len(records):
+        raise OpenFdaPilotAuthorizationError("OpenFDA pilot manifest contains duplicate source_file/source_record_number records.")
+    return OpenFdaAuthorizedPilot(
+        registry_identifier=registry.identifier,
+        manifest_sha256=sha256(path.read_bytes()).hexdigest(),
+        license_notice=_require_string(payload, "license_notice"),
+        records=records,
+    )
+
+
+def authorize_openfda_record(
+    pilot: OpenFdaAuthorizedPilot,
+    project_root: Path,
+    input_path: Path,
+    record_number: int,
+    source_bytes: bytes,
+) -> OpenFdaPilotRecord:
+    """Verify that one exact NDJSON line is covered by the frozen authorized pilot."""
+    try:
+        relative_input = input_path.resolve().relative_to(project_root.resolve()).as_posix()
+    except ValueError as error:
+        raise OpenFdaPilotAuthorizationError("OpenFDA input must remain inside the project root.") from error
+    record = next(
+        (
+            item
+            for item in pilot.records
+            if item.source_file == relative_input and item.source_record_number == record_number
+        ),
+        None,
+    )
+    if record is None:
+        raise OpenFdaPilotAuthorizationError("The requested OpenFDA record is not in the authorized controlled pilot.")
+    try:
+        payload = json.loads(source_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise OpenFdaPilotAuthorizationError("Selected OpenFDA source record must be valid UTF-8 JSON.") from error
+    if not isinstance(payload, dict):
+        raise OpenFdaPilotAuthorizationError("Selected OpenFDA source record must be a JSON object.")
+    metadata = payload.get("metadata")
+    if not isinstance(metadata, dict):
+        raise OpenFdaPilotAuthorizationError("Selected OpenFDA source record lacks metadata.")
+    actual = {
+        "source_record_number": payload.get("source_record_number"),
+        "id": metadata.get("id"),
+        "set_id": metadata.get("set_id"),
+        "version": metadata.get("version"),
+        "effective_time": metadata.get("effective_time"),
+        "content_sha256": payload.get("content_sha256"),
+    }
+    expected = {
+        "source_record_number": record.source_record_number,
+        "id": record.label_id,
+        "set_id": record.set_id,
+        "version": record.version,
+        "effective_time": record.effective_time,
+        "content_sha256": record.content_sha256,
+    }
+    if actual != expected:
+        raise OpenFdaPilotAuthorizationError("Selected OpenFDA source record does not match its authorized provenance.")
+    return record

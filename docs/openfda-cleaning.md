@@ -157,6 +157,18 @@ uv run --project apps/api python scripts\create_openfda_selection_draft.py `
 3. 在导入前基于 `content_sha256` 只跳过重复的检索/Embedding 输入；仍保留每个原始版本的审计记录。
 4. 完成字段级解析、稳定 citation ID 和人工标注后，才进入真实药品资料黄金集评测。
 
+## Controlled pilot authorization harness and preflight
+
+`openfda-controlled-pilot-v1.draft.json` 是待授权的人工作业草案，不是可执行导入清单。它保持 `ingestion_permitted: false` 时，可以运行下方只读预检，验证 3–5 条已选记录仍可按 provenance 精确定位，并报告标题来源、章节、表格块、分块数量和 canonical content hash。预检不访问数据库、不调用 embedding、不创建索引，也不修改 cleaned NDJSON 或 selection draft。
+
+```powershell
+uv run --project apps/api python scripts\preflight_openfda_pilot.py `
+  --selection-draft "data\openfda-pilot\selection\openfda-controlled-pilot-v1.draft.json" `
+  --output "data\openfda-pilot\preflight\openfda-controlled-pilot-v1.preflight.json"
+```
+
+预检成功不表示获得授权。正式导入入口会拒绝 pending draft，且必须同时满足：source registry 已明确批准内部研究用途；`allowed_uses` 包含 `ingest`、`index` 和 `display_excerpt`；`pilot_candidate` 为 `true`；`direct_bulk_ingestion_prohibited` 仍为 `true`；以及存在一个冻结、哈希绑定 registry/candidate pool/selection draft 的正式 authorized pilot manifest。该 manifest 只能包含 3–5 条精确定位的记录，且始终禁止用于临床验证。
+
 ## 单标签试点导入
 
 清洗并不等于允许入库。当前 `docs/source-registry.json` 中的 OpenFDA 快照仍为 `pending_license_review`，且明确禁止批量导入。因此，在完成来源使用审查、将该来源更新为允许 `ingest`、`index`、`display_excerpt` 的小型试点后，才能使用下方命令。不要以本命令绕过登记门禁。
@@ -168,12 +180,10 @@ uv run --project apps/api python scripts\create_openfda_selection_draft.py `
 ```powershell
 uv run --project apps/api python -m app.ingestion.openfda_pilot_cli `
   --input "data\openfda-cleaned\drug-label-0001-of-0014.ndjson" `
-  --record-number 42 `
-  --source-uri "source/_registry/OpenFDA/drug-label-0001-of-0014.json.zip" `
-  --source-sha256 "复制该源文件清洗报告中的 source_sha256" `
-  --license-notice "OpenFDA Drug Label data: approved internal pilot use; verify current terms before display or redistribution." `
+  --record-number 1 `
+  --authorized-pilot-manifest "docs\source-pilots\openfda-controlled-pilot-v1.json" `
   --token-limit 700 `
   --overlap-tokens 100
 ```
 
-先从报告和清洗 NDJSON 中选定 3 至 5 条记录，记录选择理由、`id`、`set_id`、`version`、`effective_time`、源文件 SHA-256 和实际使用审查结论。推荐优先挑选含 `boxed_warning`、用法用量、相互作用、特殊人群与 `*_table` 或 HTML table 的标签。每次只运行一条记录；成功后可在 `/api/evidence/search?document_type=drug_label` 复核检索结果，并打开返回的 citation 核对字段定位符。
+不要在当前 pending 阶段执行该命令。人工批准后，每次仍只运行 manifest 中的一条记录；CLI 会从 manifest 获取来源路径、来源 SHA-256 和许可说明，并拒绝未列入范围或 provenance 不匹配的记录。成功后可在 `/api/evidence/search?document_type=drug_label` 复核检索结果，并打开返回的 citation 核对字段定位符。

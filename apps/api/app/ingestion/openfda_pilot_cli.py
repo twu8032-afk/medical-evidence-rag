@@ -10,15 +10,24 @@ from pathlib import Path
 from app.core.config import get_settings
 from app.db.database import SqlAlchemyDatabase
 from app.ingestion.service import DocumentImportError, OpenFdaImportCommand, import_openfda_label
+from app.registry.catalog import SourceRegistryError, load_source_registry
+from app.registry.openfda_pilot import (
+    OpenFdaPilotAuthorizationError,
+    authorize_openfda_record,
+    load_openfda_authorized_pilot,
+)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Import exactly one selected OpenFDA cleaned NDJSON record.")
     parser.add_argument("--input", required=True, type=Path, help="One cleaned NDJSON file; it is never modified.")
     parser.add_argument("--record-number", required=True, type=int, help="Positive source_record_number selected for this pilot.")
-    parser.add_argument("--source-uri", required=True, help="Relative URI of the original OpenFDA source archive or JSON snapshot.")
-    parser.add_argument("--source-sha256", required=True, help="SHA-256 from the cleaner report for the original source archive or JSON.")
-    parser.add_argument("--license-notice", required=True, help="Confirmed permitted-use notice retained with the evidence source.")
+    parser.add_argument(
+        "--authorized-pilot-manifest",
+        required=True,
+        type=Path,
+        help="Frozen authorized OpenFDA manifest; pending selection drafts are intentionally rejected.",
+    )
     parser.add_argument("--token-limit", type=int, default=700, help="Maximum tokens per paragraph/table chunk.")
     parser.add_argument("--overlap-tokens", type=int, default=100, help="Token overlap for oversized paragraph blocks.")
     return parser.parse_args()
@@ -41,18 +50,35 @@ def _selected_record(source: Path, record_number: int) -> bytes:
 async def _run(args: argparse.Namespace) -> int:
     try:
         source_bytes = _selected_record(args.input, args.record_number)
-    except (OSError, ValueError) as error:
+        settings = get_settings()
+        registry_entries = load_source_registry(
+            settings.source_registry_manifest_path,
+            registry_root=settings.source_registry_root,
+        )
+        pilot = load_openfda_authorized_pilot(
+            args.authorized_pilot_manifest,
+            registry_entries,
+            settings.source_registry_manifest_path,
+        )
+        record = authorize_openfda_record(
+            pilot,
+            settings.source_registry_manifest_path.parent.parent,
+            args.input,
+            args.record_number,
+            source_bytes,
+        )
+    except (OSError, ValueError, SourceRegistryError, OpenFdaPilotAuthorizationError) as error:
         print(f"Selection failed: {error}")
         return 1
-    database = SqlAlchemyDatabase(get_settings().database_url)
+    database = SqlAlchemyDatabase(settings.database_url)
     try:
         imported = await import_openfda_label(
             database.engine,
             OpenFdaImportCommand(
-                source_file_uri=args.source_uri,
-                source_sha256=args.source_sha256,
+                source_file_uri=record.source_file,
+                source_sha256=record.source_sha256,
                 source_bytes=source_bytes,
-                license_notice=args.license_notice,
+                license_notice=pilot.license_notice,
                 token_limit=args.token_limit,
                 overlap_tokens=args.overlap_tokens,
             ),
