@@ -42,6 +42,17 @@ class OpenFdaCandidate:
     has_html_table: bool
 
 
+@dataclass(frozen=True)
+class SourceProvenance:
+    """The report-backed facts required to audit a selected candidate."""
+
+    source_file: str
+    source_report: str
+    source_archive: str
+    source_sha256: str
+    cleaner_version: str
+
+
 def _first_string(value: object) -> str:
     if isinstance(value, str):
         return value.strip()
@@ -138,6 +149,43 @@ def select_candidates(
             return
 
 
+def _project_path(path: Path) -> str:
+    """Use project-relative paths where possible, without depending on one machine."""
+    try:
+        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def load_source_provenance(source: Path, report_dir: Path) -> SourceProvenance:
+    """Read the cleaner report paired with one cleaned NDJSON source."""
+    report = report_dir / f"{source.stem}.json"
+    try:
+        payload = json.loads(report.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise ValueError(f"Missing cleaner report for {source}: {report}") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Invalid cleaner report JSON: {report}") from error
+    except OSError as error:
+        raise ValueError(f"Unable to read cleaner report: {report}") from error
+
+    if not isinstance(payload, dict):
+        raise ValueError(f"Cleaner report must contain a JSON object: {report}")
+    source_archive = payload.get("source_file")
+    source_sha256 = payload.get("source_sha256")
+    cleaner_version = payload.get("cleaner_version")
+    if not all(isinstance(value, str) and value.strip() for value in (source_archive, source_sha256, cleaner_version)):
+        raise ValueError(f"Cleaner report is missing source provenance fields: {report}")
+
+    return SourceProvenance(
+        source_file=_project_path(source),
+        source_report=_project_path(report),
+        source_archive=_project_path(Path(source_archive)),
+        source_sha256=source_sha256,
+        cleaner_version=cleaner_version,
+    )
+
+
 def resolve_sources(inputs: list[Path], input_globs: list[str]) -> tuple[Path, ...]:
     """Resolve explicit files and glob patterns into a stable, unique source sequence."""
     sources = [*inputs]
@@ -161,24 +209,53 @@ def iter_selected_candidates(
     required_fields: frozenset[str],
     require_html_table: bool,
     limit: int,
-) -> Iterator[tuple[Path, OpenFdaCandidate]]:
-    """Stream matching candidates across sources until the global limit is reached."""
+    report_dir: Path,
+    per_source_limit: int | None = None,
+    unique_set_id: bool = False,
+) -> Iterator[tuple[SourceProvenance, OpenFdaCandidate]]:
+    """Stream matching candidates with report provenance and optional diversity limits."""
     if limit < 1:
         raise ValueError("limit must be positive.")
+    if per_source_limit is not None and per_source_limit < 1:
+        raise ValueError("per-source-limit must be positive.")
+    unknown_fields = required_fields.difference(SIGNAL_FIELDS)
+    if unknown_fields:
+        allowed = ", ".join(SIGNAL_FIELDS)
+        invalid = ", ".join(sorted(unknown_fields))
+        raise ValueError(f"Unknown required field(s): {invalid}. Allowed fields: {allowed}.")
+
     matched = 0
+    seen_set_ids: set[str] = set()
     for source in sources:
-        remaining = limit - matched
-        for candidate in select_candidates(source, required_fields, require_html_table, remaining):
-            yield source, candidate
+        provenance = load_source_provenance(source, report_dir)
+        source_matched = 0
+        for candidate in iter_candidates(source):
+            if not required_fields.issubset(candidate.signal_fields):
+                continue
+            if require_html_table and not candidate.has_html_table:
+                continue
+            if unique_set_id and candidate.set_id and candidate.set_id in seen_set_ids:
+                continue
+
+            yield provenance, candidate
             matched += 1
+            source_matched += 1
+            if unique_set_id and candidate.set_id:
+                seen_set_ids.add(candidate.set_id)
             if matched == limit:
                 return
+            if per_source_limit is not None and source_matched == per_source_limit:
+                break
 
 
-def candidate_payload(source: Path, candidate: OpenFdaCandidate) -> dict[str, object]:
+def candidate_payload(provenance: SourceProvenance, candidate: OpenFdaCandidate) -> dict[str, object]:
     """Serialize a candidate pool row with its exact cleaned-file provenance."""
     return {
-        "source_file": str(source),
+        "source_file": provenance.source_file,
+        "source_report": provenance.source_report,
+        "source_archive": provenance.source_archive,
+        "source_sha256": provenance.source_sha256,
+        "cleaner_version": provenance.cleaner_version,
         "source_record_number": candidate.source_record_number,
         "title": candidate.title,
         "id": candidate.label_id,
@@ -191,7 +268,7 @@ def candidate_payload(source: Path, candidate: OpenFdaCandidate) -> dict[str, ob
     }
 
 
-def write_candidate_pool(output: Path, candidates: Iterator[tuple[Path, OpenFdaCandidate]]) -> int:
+def write_candidate_pool(output: Path, candidates: Iterator[tuple[SourceProvenance, OpenFdaCandidate]]) -> int:
     """Atomically write JSONL output only to the explicitly requested destination."""
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
@@ -199,8 +276,8 @@ def write_candidate_pool(output: Path, candidates: Iterator[tuple[Path, OpenFdaC
     try:
         with NamedTemporaryFile("w", encoding="utf-8", delete=False, dir=output.parent, suffix=".tmp") as temporary:
             temporary_path = Path(temporary.name)
-            for source, candidate in candidates:
-                temporary.write(json.dumps(candidate_payload(source, candidate), ensure_ascii=False, sort_keys=True) + "\n")
+            for provenance, candidate in candidates:
+                temporary.write(json.dumps(candidate_payload(provenance, candidate), ensure_ascii=False, sort_keys=True) + "\n")
                 count += 1
             temporary.flush()
         assert temporary_path is not None
@@ -241,6 +318,12 @@ def parse_args() -> argparse.Namespace:
         help="Glob for cleaned .ndjson files, relative to the project root. Repeat as needed.",
     )
     parser.add_argument(
+        "--report-dir",
+        type=Path,
+        default=Path("data/openfda-reports"),
+        help="Directory containing one cleaner report JSON per NDJSON file (default: data/openfda-reports).",
+    )
+    parser.add_argument(
         "--require-field",
         action="append",
         default=[],
@@ -252,6 +335,16 @@ def parse_args() -> argparse.Namespace:
         help="Only return records whose preserved HTML source contains a <table> element.",
     )
     parser.add_argument("--limit", type=int, default=10, help="Maximum matching records across all inputs (default: 10).")
+    parser.add_argument(
+        "--per-source-limit",
+        type=int,
+        help="Maximum matching records from each input file; use with --limit for a more diverse pool.",
+    )
+    parser.add_argument(
+        "--unique-set-id",
+        action="store_true",
+        help="Keep at most one candidate for each non-empty OpenFDA set_id across all inputs.",
+    )
     parser.add_argument(
         "--output",
         type=Path,
@@ -269,6 +362,9 @@ def main() -> int:
             frozenset(args.require_field),
             args.require_html_table,
             args.limit,
+            args.report_dir,
+            args.per_source_limit,
+            args.unique_set_id,
         )
     except ValueError as error:
         print(f"Candidate search failed: {error}")
@@ -286,15 +382,21 @@ def main() -> int:
         print(f"Wrote {count} candidate record(s) to {args.output}.")
         return 0
 
-    candidates = list(selected)
+    try:
+        candidates = list(selected)
+    except (OSError, ValueError) as error:
+        print(f"Candidate search failed: {error}")
+        return 1
     if not candidates:
         print("No matching OpenFDA candidates found.")
         return 0
-    for index, (source, candidate) in enumerate(candidates, start=1):
+    for index, (provenance, candidate) in enumerate(candidates, start=1):
         if index > 1:
             print()
         print(f"=== Candidate {index} ===")
-        print(f"source_file: {source}")
+        print(f"source_file: {provenance.source_file}")
+        print(f"source_report: {provenance.source_report}")
+        print(f"source_sha256: {provenance.source_sha256}")
         print_candidate(candidate)
     return 0
 

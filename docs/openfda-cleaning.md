@@ -79,7 +79,9 @@ uv run --project apps/api python scripts\find_openfda_candidates.py `
 
 可用的 `--require-field` 值为：`boxed_warning`、`dosage_and_administration`、`contraindications`、`adverse_reactions`、`adverse_reactions_table`、`drug_interactions`、`pregnancy`、`nursing`、`pediatric_use`、`geriatric_use`。重复传入该参数表示候选必须同时拥有全部字段。找不到结果时，可先移除 `--require-html-table` 或减少字段限制；这不会表示数据丢失，只说明这些条件没有同时出现在该单个输入文件中。
 
-要一次为全部 14 份清洗产物建立可复现候选池，使用 `--input-glob` 和明确的 `--output`。输出为 JSONL；每一行都带有 `source_file` 和 `source_record_number`，因此可以精确返回原始清洗记录。`--limit` 是所有输入文件共享的全局上限：
+要一次为全部 14 份清洗产物建立可复现候选池，使用 `--input-glob` 和明确的 `--output`。工具会读取清洗器为每个 NDJSON 生成的同名报告（默认目录为 `data/openfda-reports/`），将 `source_report`、原始 ZIP 路径、`source_sha256` 和 `cleaner_version` 一并写入候选池；这使后续人工选择能回溯到具体来源快照。报告缺失或格式无效时会停止，不会生成不完整的候选池。
+
+`--limit` 是所有输入文件共享的全局上限。为了避免候选按文件名顺序集中在第一个来源文件，推荐配合 `--per-source-limit`；`--unique-set-id` 会在全体输入中至多保留一个非空 `set_id`，避免同一标签集合的多个版本挤占短名单：
 
 ```powershell
 uv run --project apps/api python scripts\find_openfda_candidates.py `
@@ -88,11 +90,13 @@ uv run --project apps/api python scripts\find_openfda_candidates.py `
   --require-field dosage_and_administration `
   --require-field contraindications `
   --require-html-table `
-  --limit 200 `
+  --per-source-limit 2 `
+  --unique-set-id `
+  --limit 28 `
   --output "data\openfda-pilot\candidates\candidate-pool.jsonl"
 ```
 
-也可重复传入 `--input` 来精确指定少量文件。候选池只是待审阅清单，不表示已经获准导入。对每个候选，要继续记录对应清洗报告中的 `source_sha256` 及选择理由；在来源授权边界确认前，不能执行试点导入。
+也可重复传入 `--input` 来精确指定少量文件；若报告放在其他位置，用 `--report-dir` 显式指定。候选池只是待审阅清单，不表示已经获准导入。人工审阅时仍需记录每条的选择理由；在来源授权边界确认前，不能执行试点导入。
 
 ## 人工审阅单条药品标签
 
