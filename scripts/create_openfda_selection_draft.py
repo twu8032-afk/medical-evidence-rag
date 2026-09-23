@@ -105,6 +105,7 @@ def _selection_record(entry: CandidatePoolEntry, review_path: Path) -> dict[str,
         "selection_rationale": "",
         "terms_and_use_review": "pending",
         "requested_uses": [],
+        "requested_uses_status": "not_requested",
         "reviewer": "",
         "reviewed_on": "",
     }
@@ -144,7 +145,7 @@ def build_selection_draft(
             "required_before_authorized_pilot": [
                 "Every selected record has a non-empty selection_rationale.",
                 "Every selected record has a completed terms_and_use_review.",
-                "Every selected record explicitly requests only approved uses.",
+                "Every selected record explicitly records requested uses as pending internal authorization, not as approved uses.",
                 "An independent reviewer and review date are recorded.",
                 "The source registry is separately updated and approved before any import, index, or excerpt display.",
             ],

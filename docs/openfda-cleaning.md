@@ -137,6 +137,19 @@ uv run --project apps/api python scripts\create_openfda_selection_draft.py `
 
 草案会保留全部 14 条候选，供人工从中选定 3–5 条。对每个最终选中的记录，人工必须填写 `selection_rationale`、`terms_and_use_review`、`requested_uses`、`reviewer` 和 `reviewed_on`；然后单独确认 OpenFDA 当前条款与本地 MVP 的使用边界。只有来源登记被明确更新为允许 `ingest`、`index`、`display_excerpt` 的受控试点后，才可以创建正式 manifest 并逐条执行导入。
 
+## Controlled pilot source terms review
+
+2026-09-23 对受控试点候选仅核对了以下官方 OpenFDA 页面：<https://open.fda.gov/terms/>、<https://open.fda.gov/license/>、<https://open.fda.gov/apis/drug/label/> 和 <https://open.fda.gov/apis/drug/label/understanding-the-api-results/>。
+
+- Terms 和 Data Licensing 页面说明，除非另有标注，openFDA 内容、数据、文档、代码及相关材料采用 public-domain / CC0 1.0 的默认说明；Terms 同时说明，私人实体提交给 FDA 的可版权材料可能不属于该默认范围，并应在相关文档中以警告标识。
+- Terms 不要求 attribution，但请求对 U.S. Food and Drug Administration / openFDA 作适当署名。License 页面也明确 CC0 不影响专利、商标、隐私、公开权或他人可能拥有的权利。
+- Drug Label Overview 说明，药品生产商和分销商向 FDA 提交 Structured Product Labeling (SPL)；openFDA 返回该提交数据并为可读性重新格式化。页面明确这些内容未经 FDA 修改或验证，API 标签未必等同于当前分发产品的标签或获批标签，并提示不得依赖 openFDA 作出医疗照护决定。
+- Understanding the API Results 页面要求将结果视作未验证；这与上述医疗照护免责声明一起作为资料核对场景的限制记录，而不是临床结论。
+
+这些官方事实不构成对本项目特定动作的批准。当前 OpenFDA registry 仍为 `pending_license_review`，`ingestion_permitted` 仍为 `false`；本次没有执行数据库导入、embedding 或向量索引。拟申请的 `internal_review`、`ingest`、`index`、`retrieval`、`display_excerpt` 和 `evaluation` 均只是待内部授权的用途，未把 `embedding` 列为拟申请用途。
+
+在将 registry 从 pending 改为可进行试点之前，仍需单独完成并复核：所选记录的第三方例外与来源条款审查、明确的内部授权决定和允许用途、限定的记录范围与 provenance，以及经过审阅的 registry 更新。不得把上述默认权利说明推导为对任何具体导入、索引、展示或模型处理动作的已批准授权。
+
 ## 下一步，不在本命令中执行
 
 1. 从已清洗 NDJSON 中按可复现规则选择少量药品标签，而不是将全部记录送入模型。
