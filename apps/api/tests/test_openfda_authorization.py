@@ -11,6 +11,7 @@ from app.registry.openfda_pilot import (
     OpenFdaPilotAuthorizationError,
     authorize_openfda_record,
     load_openfda_authorized_pilot,
+    load_openfda_embedding_authorization,
 )
 
 
@@ -256,6 +257,33 @@ def test_real_openfda_embedding_authorization_is_bounded_and_explicit():
         "medical_decision_support",
         "redistribution",
     }
+
+
+def test_real_openfda_embedding_authorization_loads_as_a_separate_gate():
+    required_artifacts = (
+        SOURCE_REGISTRY,
+        OPENFDA_PILOT_MANIFEST,
+        REPOSITORY_ROOT / "source" / "_registry" / "OpenFDA",
+    )
+    if not all(path.exists() for path in required_artifacts):
+        pytest.skip("OpenFDA controlled-pilot artifacts are local inputs outside the repository.")
+
+    from app.registry.catalog import load_source_registry
+
+    entries = load_source_registry(SOURCE_REGISTRY, registry_root=REPOSITORY_ROOT / "source" / "_registry")
+    gate = load_openfda_embedding_authorization(
+        OPENFDA_PILOT_MANIFEST,
+        entries,
+        SOURCE_REGISTRY,
+        REPOSITORY_ROOT,
+    )
+
+    assert len(gate.records) == 5
+    assert gate.provider == "siliconflow"
+    assert gate.model == "Qwen/Qwen3-Embedding-8B"
+    assert gate.dimensions == 4096
+    assert (gate.max_embedding_chunks, gate.max_embedding_requests, gate.max_retry_per_request) == (264, 264, 2)
+    assert gate.hard_stop_on_budget_exceeded is True
 
 
 def test_pending_openfda_preflight_is_read_only_and_preserves_provenance(tmp_path):

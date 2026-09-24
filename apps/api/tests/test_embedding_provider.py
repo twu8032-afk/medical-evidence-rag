@@ -58,3 +58,56 @@ async def test_provider_rejects_missing_credentials_and_dimension_mismatch():
     with pytest.raises(EmbeddingProviderError, match="dimension") as mismatch:
         await provider.embed(["first"])
     assert mismatch.value.code == "embedding_dimension_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_provider_retries_transient_server_errors_within_limit():
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.1, 0.2]}]})
+
+    provider = SiliconFlowEmbeddingProvider(
+        "https://embedding.example",
+        "test-key",
+        "test-model",
+        2,
+        5,
+        httpx.MockTransport(handler),
+        max_retries=2,
+    )
+
+    result = await provider.embed(["first"])
+
+    assert attempts == 3
+    assert result[0].vector == (0.1, 0.2)
+
+
+@pytest.mark.asyncio
+async def test_provider_stops_after_retry_limit():
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(503)
+
+    provider = SiliconFlowEmbeddingProvider(
+        "https://embedding.example",
+        "test-key",
+        "test-model",
+        2,
+        5,
+        httpx.MockTransport(handler),
+        max_retries=2,
+    )
+
+    with pytest.raises(EmbeddingProviderError) as failure:
+        await provider.embed(["first"])
+
+    assert attempts == 3
+    assert failure.value.code == "embedding_provider_rejected"

@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     source_registry_root: Path = REPOSITORY_ROOT / "source" / "_registry"
     source_registry_manifest_path: Path = REPOSITORY_ROOT / "docs" / "source-registry.json"
     source_pilot_manifest_path: Path = REPOSITORY_ROOT / "docs" / "source-pilots" / "clinicaltrials-v1.json"
+    openfda_embedding_manifest_path: Path = (
+        REPOSITORY_ROOT / "docs" / "source-pilots" / "openfda-controlled-pilot-v1.json"
+    )
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

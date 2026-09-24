@@ -9,6 +9,7 @@ from app.db.models import DocumentType
 from app.indexing.embedding import EmbeddingProviderError, EmbeddingResult
 from app.indexing.service import IndexBuildCommand, IndexBuildError, build_vector_index
 from app.ingestion.service import DocumentImportCommand, import_markdown_document
+from app.registry.openfda_pilot import OpenFdaEmbeddingAuthorization
 
 
 @dataclass
@@ -126,3 +127,32 @@ async def test_index_label_must_be_unique(database_engine: AsyncEngine):
         await build_vector_index(database_engine, command, FakeEmbeddingProvider(), 2, "vector-build-unique-2")
 
     assert failure.value.code == "index_label_conflict"
+
+
+@pytest.mark.asyncio
+async def test_controlled_embedding_requires_explicit_document_scope(database_engine: AsyncEngine):
+    authorization = OpenFdaEmbeddingAuthorization(
+        manifest_sha256="a" * 64,
+        records=(),
+        provider="fake",
+        api_base_url="https://embedding.example",
+        model="fake-embedding-v1",
+        dimensions=4096,
+        max_embedding_chunks=264,
+        max_embedding_requests=264,
+        max_retry_per_request=2,
+        cost_budget_usd=2.0,
+        hard_stop_on_budget_exceeded=True,
+    )
+
+    with pytest.raises(IndexBuildError, match="explicit document_version_ids") as failure:
+        await build_vector_index(
+            database_engine,
+            IndexBuildCommand("controlled-scope-required"),
+            FakeEmbeddingProvider(),
+            8,
+            "controlled-scope-test",
+            authorization,
+        )
+
+    assert failure.value.code == "embedding_authorization_required"

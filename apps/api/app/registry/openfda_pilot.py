@@ -43,6 +43,21 @@ class OpenFdaAuthorizedPilot:
     records: tuple[OpenFdaPilotRecord, ...]
 
 
+@dataclass(frozen=True)
+class OpenFdaEmbeddingAuthorization:
+    manifest_sha256: str
+    records: tuple[OpenFdaPilotRecord, ...]
+    provider: str
+    api_base_url: str
+    model: str
+    dimensions: int
+    max_embedding_chunks: int
+    max_embedding_requests: int
+    max_retry_per_request: int
+    cost_budget_usd: float
+    hard_stop_on_budget_exceeded: bool
+
+
 def _require_string(payload: dict[str, object], field: str) -> str:
     value = payload.get(field)
     if not isinstance(value, str) or not value.strip():
@@ -171,6 +186,57 @@ def load_openfda_authorized_pilot(
         manifest_sha256=sha256(path.read_bytes()).hexdigest(),
         license_notice=_require_string(payload, "license_notice"),
         records=records,
+    )
+
+
+def load_openfda_embedding_authorization(
+    path: Path,
+    registry_entries: tuple[SourceRegistryEntry, ...],
+    registry_manifest_path: Path,
+    project_root: Path,
+) -> OpenFdaEmbeddingAuthorization:
+    """Load the separate, bounded embedding gate from an authorized pilot."""
+    pilot = load_openfda_authorized_pilot(path, registry_entries, registry_manifest_path, project_root)
+    payload = _read_manifest(path)
+    authorization = payload.get("embedding_authorization")
+    if not isinstance(authorization, dict) or authorization.get("status") != "authorized_for_controlled_pilot":
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization is missing or not authorized.")
+    scope = authorization.get("scope")
+    if not isinstance(scope, dict) or scope.get("record_count") != 5 or scope.get("chunk_count") != 264:
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization must be bounded to five records and 264 chunks.")
+    if scope.get("records") != "only the five records in this manifest":
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization must cover only manifest records.")
+
+    def required_text(field: str) -> str:
+        value = authorization.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise OpenFdaPilotAuthorizationError(f"OpenFDA embedding authorization field '{field}' is required.")
+        return value
+
+    dimensions = authorization.get("dimensions")
+    limits = authorization.get("limits")
+    if not isinstance(dimensions, int) or dimensions != 4096 or not isinstance(limits, dict):
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization requires 4096 dimensions and limits.")
+    limit_fields = ("max_embedding_chunks", "max_embedding_requests", "max_retry_per_request")
+    if any(not isinstance(limits.get(field), int) or limits[field] < 0 for field in limit_fields):
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization limits must be non-negative integers.")
+    cost_budget = limits.get("cost_budget_usd")
+    if not isinstance(cost_budget, (int, float)) or cost_budget <= 0:
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization requires a positive cost budget.")
+    if limits.get("hard_stop_on_budget_exceeded") is not True:
+        raise OpenFdaPilotAuthorizationError("OpenFDA embedding authorization must enforce a hard budget stop.")
+    return OpenFdaEmbeddingAuthorization(
+        manifest_sha256=pilot.manifest_sha256,
+        records=pilot.records,
+        provider=required_text("provider"),
+        api_base_url=required_text("api_base_url"),
+        model=required_text("model"),
+        dimensions=dimensions,
+        max_embedding_chunks=limits["max_embedding_chunks"],
+        max_embedding_requests=limits["max_embedding_requests"],
+        max_retry_per_request=limits["max_retry_per_request"],
+        cost_budget_usd=float(cost_budget),
+        hard_stop_on_budget_exceeded=True,
     )
 
 

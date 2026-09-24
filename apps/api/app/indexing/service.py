@@ -8,8 +8,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.db.models import Chunk, DocumentVersion, DocumentVersionStatus, IndexDocumentVersion, IndexStatus, IndexVersion
+from app.db.models import (
+    Chunk,
+    DocumentVersion,
+    DocumentVersionStatus,
+    IndexDocumentVersion,
+    IndexStatus,
+    IndexVersion,
+    IngestionJob,
+    IngestionStatus,
+)
 from app.indexing.embedding import EmbeddingProvider, EmbeddingProviderError
+from app.registry.openfda_pilot import OpenFdaEmbeddingAuthorization
 
 
 class IndexBuildError(ValueError):
@@ -68,12 +78,58 @@ async def _mark_failed(engine: AsyncEngine, index_id: UUID, error: EmbeddingProv
             index_version.error_detail = error.detail
 
 
+async def _select_authorized_openfda_versions(
+    session: AsyncSession,
+    requested_ids: tuple[UUID, ...] | None,
+    authorization: OpenFdaEmbeddingAuthorization,
+) -> list[DocumentVersion]:
+    if requested_ids is None:
+        raise IndexBuildError("embedding_authorization_required", "Controlled embedding requires explicit document_version_ids.")
+    if len(requested_ids) != len(set(requested_ids)):
+        raise IndexBuildError("duplicate_document_versions", "Controlled embedding document_version_ids must be unique.")
+    authorized_files = {record.source_file for record in authorization.records}
+    versions = list(
+        (
+            await session.scalars(
+                select(DocumentVersion)
+                .where(DocumentVersion.id.in_(requested_ids), DocumentVersion.status == DocumentVersionStatus.PUBLISHED)
+                .order_by(DocumentVersion.source_file_uri, DocumentVersion.id)
+            )
+        ).all()
+    )
+    if len(versions) != len(requested_ids) or len(versions) != len(authorization.records):
+        raise IndexBuildError("embedding_scope_mismatch", "Requested documents must be exactly the five authorized OpenFDA records.")
+    if any(version.source_file_uri not in authorized_files for version in versions):
+        raise IndexBuildError("embedding_scope_mismatch", "A requested document is outside the authorized OpenFDA pilot.")
+    if {version.source_file_uri for version in versions} != authorized_files:
+        raise IndexBuildError("embedding_scope_mismatch", "The controlled embedding request must include every authorized OpenFDA record.")
+    for version in versions:
+        record = next(item for item in authorization.records if item.source_file == version.source_file_uri)
+        ingestion = await session.scalar(
+            select(IngestionJob)
+            .where(IngestionJob.document_version_id == version.id, IngestionJob.status == IngestionStatus.SUCCEEDED)
+            .order_by(IngestionJob.finished_at.desc())
+        )
+        manifest = ingestion.input_manifest if ingestion is not None else None
+        if not isinstance(manifest, dict) or any(
+            manifest.get(field) != expected
+            for field, expected in (
+                ("source_sha256", record.source_sha256),
+                ("label_id", record.label_id),
+                ("set_id", record.set_id),
+            )
+        ):
+            raise IndexBuildError("embedding_provenance_mismatch", "A requested document does not match the authorized OpenFDA provenance.")
+    return versions
+
+
 async def build_vector_index(
     engine: AsyncEngine,
     command: IndexBuildCommand,
     provider: EmbeddingProvider,
     batch_size: int,
     request_id: str,
+    authorization: OpenFdaEmbeddingAuthorization | None = None,
 ) -> IndexBuildResult:
     """Publish an index only after every snapshot chunk has a valid embedding."""
     if batch_size < 1:
@@ -86,7 +142,14 @@ async def build_vector_index(
         existing_index = await session.scalar(select(IndexVersion.id).where(IndexVersion.label == command.label))
         if existing_index is not None:
             raise IndexBuildError("index_label_conflict", "An index version with this label already exists.")
-        versions = await _select_document_versions(session, command.document_version_ids)
+        if authorization is None:
+            versions = await _select_document_versions(session, command.document_version_ids)
+        else:
+            if provider.provider_name != authorization.provider or provider.model_name != authorization.model:
+                raise IndexBuildError("embedding_authorization_provider_mismatch", "The provider is not the one authorized for this pilot.")
+            if provider.dimensions != authorization.dimensions:
+                raise IndexBuildError("embedding_authorization_dimension_mismatch", "The provider dimensions are not authorized for this pilot.")
+            versions = await _select_authorized_openfda_versions(session, command.document_version_ids, authorization)
         chunks = list(
             (
                 await session.scalars(
@@ -98,6 +161,20 @@ async def build_vector_index(
         )
         if not chunks:
             raise IndexBuildError("no_indexable_chunks", "The selected document versions have no evidence chunks.")
+        if authorization is not None:
+            if len(chunks) != authorization.max_embedding_chunks:
+                raise IndexBuildError("embedding_chunk_limit_exceeded", "The selected OpenFDA pilot must contain exactly the authorized chunk count.")
+            if len(chunks) > authorization.max_embedding_requests:
+                raise IndexBuildError("embedding_request_limit_exceeded", "The selected OpenFDA pilot exceeds the authorized request limit.")
+            existing_embeddings = await session.scalar(
+                text("SELECT count(*) FROM chunk_embeddings WHERE chunk_id = ANY(CAST(:chunk_ids AS uuid[]))"),
+                {"chunk_ids": [str(chunk.id) for chunk in chunks]},
+            )
+            if existing_embeddings:
+                raise IndexBuildError("embedding_already_exists", "The controlled embedding pilot cannot rerun chunks with existing embeddings.")
+            request_count = (len(chunks) + batch_size - 1) // batch_size
+            if request_count > authorization.max_embedding_requests:
+                raise IndexBuildError("embedding_request_limit_exceeded", "The selected OpenFDA pilot exceeds the authorized request limit.")
         index_version = IndexVersion(
             label=command.label,
             status=IndexStatus.BUILDING,
@@ -106,6 +183,14 @@ async def build_vector_index(
                 "provider": provider.provider_name,
                 "model": provider.model_name,
                 "dimensions": provider.dimensions,
+                **({
+                    "authorization_manifest_sha256": authorization.manifest_sha256,
+                    "authorized_chunk_limit": authorization.max_embedding_chunks,
+                    "authorized_request_limit": authorization.max_embedding_requests,
+                    "authorized_retry_limit": authorization.max_retry_per_request,
+                    "cost_budget_usd": authorization.cost_budget_usd,
+                    "cost_reporting": "provider_usage_only; provider did not return price metadata",
+                } if authorization is not None else {}),
             },
             document_count=len(versions),
             chunk_count=len(chunks),

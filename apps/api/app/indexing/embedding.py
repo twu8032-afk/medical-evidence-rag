@@ -38,6 +38,7 @@ class SiliconFlowEmbeddingProvider:
     dimensions: int
     timeout_seconds: float
     transport: httpx.AsyncBaseTransport | None = None
+    max_retries: int = 0
     provider_name: str = "siliconflow"
 
     async def embed(self, inputs: list[str]) -> list[EmbeddingResult]:
@@ -46,19 +47,30 @@ class SiliconFlowEmbeddingProvider:
         if not inputs:
             return []
 
+        if self.max_retries < 0:
+            raise EmbeddingProviderError("invalid_retry_limit", "Embedding retry limit must not be negative.")
         started_at = perf_counter()
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
-                response = await client.post(
-                    self.api_base_url,
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={"model": self.model_name, "input": inputs, "encoding_format": "float"},
-                )
-                response.raise_for_status()
-        except httpx.HTTPStatusError as error:
-            raise EmbeddingProviderError("embedding_provider_rejected", "Embedding provider rejected the request.") from error
-        except httpx.HTTPError as error:
-            raise EmbeddingProviderError("embedding_provider_unavailable", "Embedding provider is unavailable.") from error
+        last_error: httpx.HTTPError | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds, transport=self.transport) as client:
+                    response = await client.post(
+                        self.api_base_url,
+                        headers={"Authorization": f"Bearer {self.api_key}"},
+                        json={"model": self.model_name, "input": inputs, "encoding_format": "float"},
+                    )
+                    response.raise_for_status()
+                break
+            except httpx.HTTPStatusError as error:
+                last_error = error
+                if error.response.status_code < 500 or attempt == self.max_retries:
+                    raise EmbeddingProviderError("embedding_provider_rejected", "Embedding provider rejected the request.") from error
+            except httpx.HTTPError as error:
+                last_error = error
+                if attempt == self.max_retries:
+                    raise EmbeddingProviderError("embedding_provider_unavailable", "Embedding provider is unavailable.") from error
+        else:
+            raise EmbeddingProviderError("embedding_provider_unavailable", "Embedding provider is unavailable.") from last_error
 
         latency_ms = int((perf_counter() - started_at) * 1000)
         try:
