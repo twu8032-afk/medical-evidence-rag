@@ -187,6 +187,8 @@ uv run --project apps/api python -m app.evaluation.cli `
 
 该评估只使用已经发布的 5 条受控记录并写入本地评估运行结果；它不会导入新资料、调用外部 API、调用 embedding 或创建向量索引。评估结果用于建立 keyword retrieval 基线，不构成临床验证、医疗建议或对 embedding 的授权。下一阶段必须单独通过 Embedding Authorization Gate，才能讨论对这 5 条记录进行小范围 embedding/vector index 试点。
 
+5 条记录的实际 ingestion、published、关键词检索和 citation 回溯验收结果记录在 `docs/openfda-controlled-pilot-v1-acceptance.md`。该报告确认 OpenFDA 范围内为 5 个 published document versions、264 个 chunks、0 个 chunk embeddings 和 0 个 vector indexes；它不扩大授权，也不替代后续的 Embedding Authorization Gate。
+
 ## 单标签试点导入
 
 清洗并不等于允许入库。当前 `docs/source-registry.json` 仅对上述冻结的 5 条 OpenFDA 记录授予受控试点许可：允许 `ingest`、`index`、`display_excerpt`，并继续明确禁止批量导入。下方命令只能用于该正式 manifest 中的一条记录，不能绕过登记门禁或扩大到其他数据。
