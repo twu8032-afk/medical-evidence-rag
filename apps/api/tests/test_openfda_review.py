@@ -80,6 +80,8 @@ def test_review_exactly_reads_and_renders_provenance_sections_lists_entities_lin
     assert "- version: 3" in document
     assert "- effective_time: 20260922" in document
     assert "- content_sha256: " + "a" * 64 in document
+    assert "- label_name: Example®" in document
+    assert "- label_name_source: openfda.brand_name" in document
     assert "## Boxed Warning" in document
     assert "Serious • warning details." in document
     assert "Take once daily.\nWith food." in document
@@ -111,6 +113,24 @@ def test_review_handles_malformed_markup_and_missing_record_without_crashing(tmp
 
     with pytest.raises(ValueError, match="not found"):
         review.selected_record(source, 8)
+
+
+def test_review_uses_shared_label_name_for_cleaned_fallback_fields(tmp_path):
+    record = sample_record()
+    record["metadata"] = {
+        "id": "label-id",
+        "set_id": "set-id",
+        "version": "3",
+        "effective_time": "20260922",
+    }
+    record["retrieval_fields"]["product_ndc"] = ["12345-678-90"]
+    source = write_ndjson(tmp_path, record)
+
+    document = review.render_review(review.selected_record(source, 7), source)
+
+    assert "# 12345-678-90" in document
+    assert "- label_name: 12345-678-90" in document
+    assert "- label_name_source: retrieval_fields.product_ndc" in document
 
 
 def test_review_batch_reads_candidate_pool_renders_provenance_and_never_changes_ndjson(tmp_path):

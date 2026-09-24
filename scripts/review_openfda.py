@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from app.ingestion.openfda_label_name import extract_label_name
+
 
 HTML_TABLE = re.compile(r"<\s*table\b", re.IGNORECASE)
 SIGNAL_FIELDS = (
@@ -283,13 +285,8 @@ def render_review(
     html_source_fields = payload.get("html_source_fields", {})
     if not isinstance(retrieval_fields, dict) or not isinstance(metadata, dict) or not isinstance(html_source_fields, dict):
         raise ValueError("Cleaned record requires retrieval_fields, metadata, and html_source_fields objects.")
-    openfda = metadata.get("openfda")
-    title = ""
-    if isinstance(openfda, dict):
-        for field in ("brand_name", "generic_name", "substance_name"):
-            if title := _first_string(openfda.get(field)):
-                break
-    title = title or "OpenFDA drug label"
+    label = extract_label_name(payload)
+    title = label["label_name"]
     html_values = [value for value in html_source_fields.values() if isinstance(value, str)]
     provenance = {
         "source_file": source.name,
@@ -304,6 +301,12 @@ def render_review(
         provenance.update(additional_provenance)
     lines = [f"# {title}", "", "## Source", ""]
     lines.extend(f"- {field}: {value}" for field, value in provenance.items())
+    lines.extend(
+        [
+            f"- label_name: {label['label_name']}",
+            f"- label_name_source: {label['label_name_source']}",
+        ]
+    )
     lines.extend(["", "## Candidate signals", ""])
     for field in SIGNAL_FIELDS:
         lines.append(f"- {_heading(field)}: {'yes' if field in retrieval_fields else 'no'}")

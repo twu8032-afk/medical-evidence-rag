@@ -10,6 +10,8 @@ import json
 import re
 from typing import Any
 
+from app.ingestion.openfda_label_name import extract_label_name
+
 
 PARSER_VERSION = "openfda-canonical-v1"
 CHUNKER_VERSION = "openfda-block-token-v1"
@@ -169,16 +171,6 @@ def _parse_effective_date(value: object) -> date:
         raise OpenFdaCanonicalizationError("OpenFDA metadata.effective_time must use YYYYMMDD.") from error
 
 
-def _label_title(metadata: dict[str, object]) -> str:
-    openfda = metadata.get("openfda")
-    if isinstance(openfda, dict):
-        for field in ("brand_name", "generic_name", "substance_name"):
-            values = _values(openfda.get(field))
-            if values:
-                return values[0]
-    return "OpenFDA drug label"
-
-
 def _matrix_table(value: object) -> tuple[list[str], list[list[str]]] | None:
     if not isinstance(value, list) or not value or not all(isinstance(row, list) for row in value):
         return None
@@ -286,7 +278,7 @@ def parse_cleaned_openfda_record(payload: object) -> OpenFdaLabel:
         set_id=set_id,
         version=version,
         effective_date=_parse_effective_date(metadata.get("effective_time")),
-        title=_label_title(metadata),
+        title=extract_label_name(payload)["label_name"],
         source_url=f"https://api.fda.gov/drug/label.json?search=id:%22{label_id}%22",
         sections=tuple(sections),
     )
