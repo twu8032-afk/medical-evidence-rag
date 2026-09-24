@@ -7,7 +7,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from app.core.config import get_settings
+from app.core.config import REPOSITORY_ROOT, get_settings
 from app.db.database import SqlAlchemyDatabase
 from app.ingestion.service import DocumentImportError, OpenFdaImportCommand, import_openfda_label
 from app.registry.catalog import SourceRegistryError, load_source_registry
@@ -59,11 +59,11 @@ async def _run(args: argparse.Namespace) -> int:
             args.authorized_pilot_manifest,
             registry_entries,
             settings.source_registry_manifest_path,
-            settings.source_registry_manifest_path.parent.parent,
+            REPOSITORY_ROOT,
         )
         record = authorize_openfda_record(
             pilot,
-            settings.source_registry_manifest_path.parent.parent,
+            REPOSITORY_ROOT,
             args.input,
             args.record_number,
             source_bytes,
