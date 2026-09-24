@@ -26,4 +26,4 @@ def test_openfda_acceptance_report_covers_all_frozen_records_and_safety_boundary
     assert "external model transmission" in report
     assert "clinical validation" in report
     assert "direct bulk ingestion" in report
-    assert "This report does not grant embedding permission" in report
+    assert "The Embedding Authorization Gate is now approved" in report

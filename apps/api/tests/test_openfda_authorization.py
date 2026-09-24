@@ -219,7 +219,43 @@ def test_real_openfda_pilot_manifest_is_bounded_and_explicitly_excludes_embeddin
     assert len(pilot.records) == 5
     assert manifest["authorized_uses"] == ["ingest", "index", "display_excerpt"]
     assert "embedding" in manifest["prohibited_uses"]
+    assert "external_model_transmission" in manifest["prohibited_uses"]
     assert "direct_bulk_ingestion" in manifest["prohibited_uses"]
+
+
+def test_real_openfda_embedding_authorization_is_bounded_and_explicit():
+    manifest = json.loads(OPENFDA_PILOT_MANIFEST.read_text(encoding="utf-8"))
+    authorization = manifest["embedding_authorization"]
+
+    assert authorization["status"] == "authorized_for_controlled_pilot"
+    assert authorization["scope"] == {
+        "source": "openfda-controlled-pilot-v1",
+        "record_count": 5,
+        "chunk_count": 264,
+        "records": "only the five records in this manifest",
+    }
+    assert authorization["provider"] == "siliconflow"
+    assert authorization["api_base_url"] == "https://api.siliconflow.cn/v1/embeddings"
+    assert authorization["model"] == "Qwen/Qwen3-Embedding-8B"
+    assert authorization["dimensions"] == 4096
+    assert authorization["external_model_transmission"] is True
+    assert authorization["limits"] == {
+        "max_embedding_chunks": 264,
+        "max_embedding_requests": 264,
+        "max_retry_per_request": 2,
+        "cost_budget_usd": 2,
+        "hard_stop_on_budget_exceeded": True,
+        "allow_automatic_next_batch": False,
+        "allow_full_rerun": False,
+    }
+    assert set(authorization["prohibited_uses"]) >= {
+        "full_14_zip_embedding",
+        "bulk_embedding",
+        "embedding_unlisted_records",
+        "clinical_validation",
+        "medical_decision_support",
+        "redistribution",
+    }
 
 
 def test_pending_openfda_preflight_is_read_only_and_preserves_provenance(tmp_path):

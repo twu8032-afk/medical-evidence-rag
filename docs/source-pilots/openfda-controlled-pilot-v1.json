@@ -13,12 +13,61 @@
     "external_model_transmission",
     "redistribute",
     "clinical_validation",
-    "direct_bulk_ingestion"
+    "direct_bulk_ingestion",
+    "full_14_zip_embedding",
+    "bulk_embedding",
+    "medical_decision_support"
   ],
-  "license_notice": "OpenFDA Drug Label controlled local pilot. Preserve source, version, hashes, and OpenFDA attribution request. Use only for non-clinical evidence review; do not rely on it for medical-care decisions. The pilot excludes embedding, external model transmission, redistribution, clinical validation, and every record outside this frozen manifest.",
+  "license_notice": "OpenFDA Drug Label controlled local pilot. Preserve source, version, hashes, and OpenFDA attribution request. Use only for non-clinical evidence review; do not rely on it for medical-care decisions. Embedding is separately authorized below only for this frozen five-record, 264-chunk pilot scope.",
+  "embedding_authorization": {
+    "status": "authorized_for_controlled_pilot",
+    "authorized_by": "SanMuLi",
+    "authorized_on": "2026-09-24",
+    "scope": {
+      "source": "openfda-controlled-pilot-v1",
+      "record_count": 5,
+      "chunk_count": 264,
+      "records": "only the five records in this manifest"
+    },
+    "allowed_uses": [
+      "embedding",
+      "local_vector_index",
+      "internal_retrieval_evaluation",
+      "keyword_vector_comparison"
+    ],
+    "provider": "siliconflow",
+    "api_base_url": "https://api.siliconflow.cn/v1/embeddings",
+    "model": "Qwen/Qwen3-Embedding-8B",
+    "dimensions": 4096,
+    "external_model_transmission": true,
+    "limits": {
+      "max_embedding_chunks": 264,
+      "max_embedding_requests": 264,
+      "max_retry_per_request": 2,
+      "cost_budget_usd": 2,
+      "hard_stop_on_budget_exceeded": true,
+      "allow_automatic_next_batch": false,
+      "allow_full_rerun": false
+    },
+    "preserve": [
+      "document_version_id",
+      "chunk_id",
+      "citation_id",
+      "content_sha256",
+      "source_record_number"
+    ],
+    "prohibited_uses": [
+      "full_14_zip_embedding",
+      "bulk_embedding",
+      "embedding_unlisted_records",
+      "clinical_validation",
+      "medical_decision_support",
+      "redistribution"
+    ]
+  },
   "source_snapshot": {
     "registry_identifier": "openfda-drug-label-snapshot-2026-09-20",
-    "registry_sha256": "a56d7321b1e0bd72f6fb781a3fb8c26d6a427976a39342d837bd360295e638a6",
+    "registry_sha256": "41ac17c113506507911943625bb1abbd77e74f31454918ac27b19fb9e138c06c",
     "candidate_pool": "data/openfda-pilot/candidates/candidate-pool-balanced.jsonl",
     "candidate_pool_sha256": "7a8b5ff41305a9726769dc8dbf26ab93dc1d6f076f55c285cdd87acd8eacf060",
     "selection_draft": "data/openfda-pilot/selection/openfda-controlled-pilot-v1.draft.json",

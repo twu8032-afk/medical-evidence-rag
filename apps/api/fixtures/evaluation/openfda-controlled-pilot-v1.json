@@ -7,10 +7,10 @@
   "not_for_clinical_validation": true,
   "source_snapshot": {
     "registry_schema_version": "v1",
-    "registry_sha256": "a56d7321b1e0bd72f6fb781a3fb8c26d6a427976a39342d837bd360295e638a6",
+    "registry_sha256": "41ac17c113506507911943625bb1abbd77e74f31454918ac27b19fb9e138c06c",
     "source_identifiers": ["openfda-drug-label-snapshot-2026-09-20"],
     "pilot_manifest": "docs/source-pilots/openfda-controlled-pilot-v1.json",
-    "pilot_manifest_sha256": "061250c96110454373dbed8d875caeb6783653f411f4f926627987e0c75f4341",
+    "pilot_manifest_sha256": "99dc3cae0d2b06f2b5c259afc0a5229120088111886665cf049bdcac20b2cd1a",
     "selection_draft": "data/openfda-pilot/selection/openfda-controlled-pilot-v1.draft.json",
     "selection_draft_sha256": "612e04d8d40f15426c78eb138a1a920fc8f19c00bbd4199b4fe56f73c2b92a53",
     "candidate_pool": "data/openfda-pilot/candidates/candidate-pool-balanced.jsonl",

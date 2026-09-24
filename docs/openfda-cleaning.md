@@ -146,7 +146,7 @@ uv run --project apps/api python scripts\create_openfda_selection_draft.py `
 - Drug Label Overview 说明，药品生产商和分销商向 FDA 提交 Structured Product Labeling (SPL)；openFDA 返回该提交数据并为可读性重新格式化。页面明确这些内容未经 FDA 修改或验证，API 标签未必等同于当前分发产品的标签或获批标签，并提示不得依赖 openFDA 作出医疗照护决定。
 - Understanding the API Results 页面要求将结果视作未验证；这与上述医疗照护免责声明一起作为资料核对场景的限制记录，而不是临床结论。
 
-这些官方事实不构成对本项目特定动作的批准。当前 OpenFDA registry 仍为 `pending_license_review`，`ingestion_permitted` 仍为 `false`；本次没有执行数据库导入、embedding 或向量索引。拟申请的 `internal_review`、`ingest`、`index`、`retrieval`、`display_excerpt` 和 `evaluation` 均只是待内部授权的用途，未把 `embedding` 列为拟申请用途。
+这些官方事实不构成对本项目特定动作的批准。当前 OpenFDA registry 已将冻结的五条记录标记为受控内部研究试点，`ingestion_permitted` 为 `true`；Embedding Authorization Gate 另行允许这五条记录的 264 个 chunks 进行外部 embedding 传输和本地向量索引。本次授权配置更新没有执行数据库导入、embedding 或向量索引。
 
 在将 registry 从 pending 改为可进行试点之前，仍需单独完成并复核：所选记录的第三方例外与来源条款审查、明确的内部授权决定和允许用途、限定的记录范围与 provenance，以及经过审阅的 registry 更新。不得把上述默认权利说明推导为对任何具体导入、索引、展示或模型处理动作的已批准授权。
 
@@ -169,7 +169,7 @@ uv run --project apps/api python scripts\preflight_openfda_pilot.py `
 
 预检成功不表示获得授权。正式导入入口会拒绝 pending draft，且必须同时满足：source registry 已明确批准内部研究用途；`allowed_uses` 包含 `ingest`、`index` 和 `display_excerpt`；`pilot_candidate` 为 `true`；`direct_bulk_ingestion_prohibited` 仍为 `true`；以及存在一个冻结、哈希绑定 registry/candidate pool/selection draft 的正式 authorized pilot manifest。该 manifest 只能包含 3–5 条精确定位的记录，且始终禁止用于临床验证。
 
-2026-09-23 的人工授权已冻结在 `docs/source-pilots/openfda-controlled-pilot-v1.json`：仅含 5 条人工审阅记录，允许本地非临床证据核对中的 `ingest`、关键词 `index` 与 `display_excerpt`。它没有批准 `embedding`、外部模型传输、再分发、临床验证或直接全量导入；这些用途仍需独立审批。
+2026-09-23 的人工授权已冻结在 `docs/source-pilots/openfda-controlled-pilot-v1.json`：仅含 5 条人工审阅记录，允许本地非临床证据核对中的 `ingest`、关键词 `index` 与 `display_excerpt`。2026-09-24 新增独立 Embedding Authorization Gate，仅允许这 5 条记录的 264 个 chunks 使用 `siliconflow / Qwen/Qwen3-Embedding-8B`（4096 维）并建立本地向量索引，预算上限 USD 2。全量 14 个 ZIP、未列出记录、再分发、临床验证和医疗决策支持仍然禁止；授权后仍需先运行受控 preflight 和门禁测试，才能执行实际 API 调用。
 
 ## Controlled pilot keyword evaluation baseline
 
@@ -185,9 +185,9 @@ uv run --project apps/api python -m app.evaluation.cli `
   --limit 10
 ```
 
-该评估只使用已经发布的 5 条受控记录并写入本地评估运行结果；它不会导入新资料、调用外部 API、调用 embedding 或创建向量索引。评估结果用于建立 keyword retrieval 基线，不构成临床验证、医疗建议或对 embedding 的授权。下一阶段必须单独通过 Embedding Authorization Gate，才能讨论对这 5 条记录进行小范围 embedding/vector index 试点。
+该评估只使用已经发布的 5 条受控记录并写入本地评估运行结果；它不会导入新资料、调用外部 API、调用 embedding 或创建向量索引。评估结果用于建立 keyword retrieval 基线，不构成临床验证或医疗建议。Embedding Authorization Gate 已通过，但本地实际执行仍必须限制为 manifest 中的 264 个 chunks，并保留 citation/provenance。
 
-5 条记录的实际 ingestion、published、关键词检索和 citation 回溯验收结果记录在 `docs/openfda-controlled-pilot-v1-acceptance.md`。该报告确认 OpenFDA 范围内为 5 个 published document versions、264 个 chunks、0 个 chunk embeddings 和 0 个 vector indexes；它不扩大授权，也不替代后续的 Embedding Authorization Gate。
+5 条记录的实际 ingestion、published、关键词检索和 citation 回溯验收结果记录在 `docs/openfda-controlled-pilot-v1-acceptance.md`。该报告确认 OpenFDA 范围内为 5 个 published document versions、264 个 chunks、0 个 chunk embeddings 和 0 个 vector indexes；它记录已批准的 embedding 范围，但不表示 embedding 已经执行。
 
 ## 单标签试点导入
 

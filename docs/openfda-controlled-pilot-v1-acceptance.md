@@ -46,11 +46,17 @@ Currently allowed by the frozen pilot manifest:
 - `display_excerpt`
 - internal, non-clinical evidence review
 
+Separately authorized by the Embedding Authorization Gate but not executed in this report:
+
+- embedding for the five frozen records only
+- external model transmission for the 264 chunks only
+- local vector index creation for this pilot only
+
 Still prohibited:
 
-- embedding
-- external model transmission
-- vector index creation for this OpenFDA pilot
+- full-snapshot embedding
+- embedding unlisted records
+- vector index creation outside this pilot
 - redistribution
 - clinical validation
 - direct bulk ingestion
@@ -62,9 +68,12 @@ The OpenFDA-specific database snapshot confirms:
 - OpenFDA chunks: `264`
 - OpenFDA chunk embeddings: `0`
 - OpenFDA vector indexes: `0`
+- Embedding provider: `siliconflow / Qwen/Qwen3-Embedding-8B`
+- Embedding dimensions: `4096`
+- Embedding hard budget: `USD 2`
 
 The repository may contain vector-related records for other previously completed project stages. The zero counts above are scoped to OpenFDA records and do not claim that the entire database is empty of vector data.
 
 ## Conclusion
 
-The OpenFDA controlled pilot has passed the local keyword-retrieval and citation-traceability acceptance gate for all five frozen records: `5/5`. It is ready for a separate, human-approved Embedding Authorization Gate. This report does not grant embedding permission and does not run embedding, external model calls, vector indexing, or bulk ingestion.
+The OpenFDA controlled pilot has passed the local keyword-retrieval and citation-traceability acceptance gate for all five frozen records: `5/5`. The Embedding Authorization Gate is now approved for the bounded five-record/264-chunk scope described in the manifest. This report records authorization only; it does not run embedding, external model calls, vector indexing, or bulk ingestion. The zero counts above confirm that no embedding execution has occurred yet.

@@ -7,7 +7,7 @@
 | 来源 | 当前状态 | 可否进入 MVP | 说明 |
 | --- | --- | --- | --- |
 | ClinicalTrials.gov JSON | 允许内部研究试点 | 可作为后续小样本候选 | 仅用于核对注册资料；保留 NCT ID、原始地址和获取时间，不能表达治疗建议或疗效结论。 |
-| openFDA Drug Label 快照 | 待审查 | 不可直接进入 | 不得批量导入；后续只能从确认的快照制作小型、可复现的筛选子集。 |
+| openFDA Drug Label 快照 | 受控五条试点已授权 | 仅限冻结的五条记录 | 不得批量导入；embedding 和本地向量索引仅按 pilot manifest 的独立授权执行，不能扩大到全量快照。 |
 | PMC PDF 候选集 | 待文章级许可证审查 | 不可进入 | 每篇都必须补齐 PMCID/DOI、原始 URL 和文章许可证；来自 PMC 不等同于可复用。 |
 | NMPA UDI 周更新 | 待用途与条款审查 | 不可进入 | 这是医疗器械标识资料，不属于当前药品资料与指南核对 MVP 的来源范围。 |
 
@@ -17,6 +17,8 @@
 2. 运行来源登记测试，确认路径仍在 `source/_registry/` 内，且许可状态和用途未越权。
 3. 只从 `approval_status=approved_for_internal_research` 且明确允许 `ingest`、`index`、`display_excerpt` 的批次，挑选少量可复现样本。
 4. 为每份实际导入资料记录来源标识、内容 SHA-256、获取时间、版本和权利说明；保留现有不可变版本与 citation 链。
+
+OpenFDA 的受控五条试点另有独立的 Embedding Authorization Gate：仅允许 manifest 中的 5 条记录、已生成的 264 个 chunks、`Qwen/Qwen3-Embedding-8B` 的 4096 维输出和本地向量索引；外部模型传输的硬预算为 USD 2。该授权不允许全量 14 个 ZIP、未列出的记录、临床验证、医疗决策支持或再分发。
 
 此登记不等同于法律意见。任何公开展示、再分发、全文保存或扩大数据用途，都需要按来源及文章/记录级许可证再次确认。
 
