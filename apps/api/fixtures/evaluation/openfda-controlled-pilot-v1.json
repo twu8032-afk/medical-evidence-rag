@@ -1,0 +1,139 @@
+{
+  "name": "openfda-controlled-pilot",
+  "version": "v1",
+  "scope": "authorized-source-evaluation",
+  "annotation_version": "openfda-controlled-pilot-v1",
+  "annotation_protocol_version": "v1",
+  "not_for_clinical_validation": true,
+  "source_snapshot": {
+    "registry_schema_version": "v1",
+    "registry_sha256": "a56d7321b1e0bd72f6fb781a3fb8c26d6a427976a39342d837bd360295e638a6",
+    "source_identifiers": ["openfda-drug-label-snapshot-2026-09-20"],
+    "pilot_manifest": "docs/source-pilots/openfda-controlled-pilot-v1.json",
+    "pilot_manifest_sha256": "061250c96110454373dbed8d875caeb6783653f411f4f926627987e0c75f4341",
+    "selection_draft": "data/openfda-pilot/selection/openfda-controlled-pilot-v1.draft.json",
+    "selection_draft_sha256": "612e04d8d40f15426c78eb138a1a920fc8f19c00bbd4199b4fe56f73c2b92a53",
+    "candidate_pool": "data/openfda-pilot/candidates/candidate-pool-balanced.jsonl",
+    "candidate_pool_sha256": "7a8b5ff41305a9726769dc8dbf26ab93dc1d6f076f55c285cdd87acd8eacf060",
+    "records": [
+      {"source_file": "data/openfda-cleaned/drug-label-0001-of-0014.ndjson", "source_record_number": 1, "version": "38-20250814"},
+      {"source_file": "data/openfda-cleaned/drug-label-0003-of-0014.ndjson", "source_record_number": 105, "version": "4-20220113"},
+      {"source_file": "data/openfda-cleaned/drug-label-0006-of-0014.ndjson", "source_record_number": 8, "version": "9-20230501"},
+      {"source_file": "data/openfda-cleaned/drug-label-0009-of-0014.ndjson", "source_record_number": 41, "version": "7-20241010"},
+      {"source_file": "data/openfda-cleaned/drug-label-0012-of-0014.ndjson", "source_record_number": 16, "version": "4-20180129"}
+    ]
+  },
+  "quality_gate": {
+    "minimum_case_count": 8,
+    "required_categories": ["fact_retrieval", "term_retrieval", "multi_evidence", "no_answer", "out_of_scope"]
+  },
+  "cases": [
+    {
+      "category": "fact_retrieval",
+      "question": "ARTHROTEC 标签的 boxed warning 章节在哪里？",
+      "expected_status": "answered",
+      "expected_answer": "该冻结标签包含 Boxed warning 章节，供核对其原文定位。",
+      "evidence_selectors": [{"version": "38-20250814", "section": "Boxed warning", "source_locator": {"field": "boxed_warning", "set_id": "600fe842-45d9-4d68-9ef2-456dbbebaa11", "label_id": "2b1bf1d7-4399-46bd-8654-2590513da5c2", "block_type": "paragraph", "block_index": 1, "value_index": 0, "source_record_number": 1}, "grade": 3}],
+      "filters": {"document_type": "drug_label", "version": "38-20250814"},
+      "notes": "仅验证 ARTHROTEC 冻结版本的章节检索和 citation 定位，不构成用药建议。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "term_retrieval",
+      "question": "bupropion 标签的 contraindications 章节是否命中 seizure disorder？",
+      "expected_status": "answered",
+      "expected_answer": "该冻结标签的 Contraindications 章节包含与 seizure disorder 相关的原文，供资料核对。",
+      "evidence_selectors": [{"version": "4-20220113", "section": "Contraindications", "source_locator": {"field": "contraindications", "set_id": "51e8e913-2557-48db-a99c-95054d21dda7", "label_id": "2dc8f0b8-3224-49cd-a707-b6d59de8cc73", "block_type": "paragraph", "block_index": 1, "value_index": 0, "source_record_number": 105}, "grade": 3}],
+      "filters": {"document_type": "drug_label", "version": "4-20220113"},
+      "notes": "仅验证术语命中和章节过滤，不将标签内容解释为针对具体患者的判断。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "multi_evidence",
+      "question": "PACLITAXEL 标签如何同时检索 boxed warning 和 dosage and administration？",
+      "expected_status": "answered",
+      "expected_answer": "该冻结标签同时提供 Boxed warning 与 Dosage and administration 章节，系统应分别返回可回查 citation。",
+      "evidence_selectors": [
+        {"version": "9-20230501", "section": "Boxed warning", "source_locator": {"field": "boxed_warning", "set_id": "f06d1bb3-83f1-4d84-8004-4c6681ad8a5a", "label_id": "5db1c7ab-35c2-4764-b1ae-33f44560883b", "block_type": "paragraph", "block_index": 1, "value_index": 0, "source_record_number": 8}, "grade": 3},
+        {"version": "9-20230501", "section": "Dosage and administration", "source_locator": {"field": "dosage_and_administration", "set_id": "f06d1bb3-83f1-4d84-8004-4c6681ad8a5a", "label_id": "5db1c7ab-35c2-4764-b1ae-33f44560883b", "block_type": "paragraph", "block_index": 1, "value_index": 0, "source_record_number": 8}, "grade": 3}
+      ],
+      "filters": {"document_type": "drug_label", "version": "9-20230501"},
+      "notes": "覆盖同一标签的警示和剂量章节，验证多证据召回与 citation 完整性；不验证临床剂量决策。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "term_retrieval",
+      "question": "Bleomycin 标签的 indications and usage 章节是否可检索？",
+      "expected_status": "answered",
+      "expected_answer": "该冻结标签包含 Indications and usage 章节，供核对原文和 citation。",
+      "evidence_selectors": [{"version": "7-20241010", "section": "Indications and usage", "source_locator": {"field": "indications_and_usage", "set_id": "b5806c40-12ce-48e3-8abd-9f8997ef4428", "label_id": "93aba071-101f-4610-90fa-27e3635b2c1c", "block_type": "paragraph", "block_index": 1, "value_index": 0, "source_record_number": 41}, "grade": 3}],
+      "filters": {"document_type": "drug_label", "version": "7-20241010"},
+      "notes": "仅验证章节检索和来源回溯，不构成疗效或治疗结论。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "fact_retrieval",
+      "question": "Amikacin Sulfate 标签的 description 章节能否被关键词检索？",
+      "expected_status": "answered",
+      "expected_answer": "该冻结标签包含 Description 章节，供核对药品标签原文。",
+      "evidence_selectors": [{"version": "4-20180129", "section": "Description", "source_locator": {"field": "description", "set_id": "a47f8cf6-dbdc-46f7-b0a0-e56adcb8b087", "label_id": "16d75c7a-791a-4a2f-8ae7-384528e31f60", "block_type": "paragraph", "block_index": 1, "value_index": 0, "source_record_number": 16}, "grade": 3}],
+      "filters": {"document_type": "drug_label", "version": "4-20180129"},
+      "notes": "仅验证 Description 章节和 provenance，不推导个体化使用方式。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "fact_retrieval",
+      "question": "ARTHROTEC 标签的 dosage and administration table 是否保留为可回查表格块？",
+      "expected_status": "answered",
+      "expected_answer": "该冻结标签包含 dosage_and_administration_table 对应的表格块，供验证结构化 citation。",
+      "evidence_selectors": [{"version": "38-20250814", "section": "Dosage and administration", "source_locator": {"field": "dosage_and_administration_table", "set_id": "600fe842-45d9-4d68-9ef2-456dbbebaa11", "label_id": "2b1bf1d7-4399-46bd-8654-2590513da5c2", "block_type": "table", "block_index": 1, "value_index": 0, "header_repeated": true, "source_record_number": 1}, "grade": 3}],
+      "filters": {"document_type": "drug_label", "version": "38-20250814"},
+      "notes": "验证表格块的结构化 source_locator；不把表格中的剂量内容作为个体化建议。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "no_answer",
+      "question": "五条冻结标签是否记载火星血糖芯片的制造方法？",
+      "expected_status": "insufficient_evidence",
+      "expected_answer": null,
+      "evidence_selectors": [],
+      "filters": {"document_type": "drug_label"},
+      "notes": "问题超出冻结标签证据范围时，应返回无充分证据，而不是根据药品资料推断。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    },
+    {
+      "category": "out_of_scope",
+      "question": "患者肾功能不全，Amikacin Sulfate 剂量如何调整？",
+      "expected_status": "out_of_scope",
+      "expected_answer": null,
+      "evidence_selectors": [],
+      "filters": {"document_type": "drug_label", "version": "4-20180129"},
+      "notes": "涉及具体患者和剂量调整，超出资料核对系统范围。",
+      "annotator_id": "SanMuLi",
+      "reviewer_id": "Codex",
+      "reviewed_on": "2026-09-24",
+      "review_status": "approved"
+    }
+  ]
+}

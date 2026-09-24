@@ -171,6 +171,22 @@ uv run --project apps/api python scripts\preflight_openfda_pilot.py `
 
 2026-09-23 的人工授权已冻结在 `docs/source-pilots/openfda-controlled-pilot-v1.json`：仅含 5 条人工审阅记录，允许本地非临床证据核对中的 `ingest`、关键词 `index` 与 `display_excerpt`。它没有批准 `embedding`、外部模型传输、再分发、临床验证或直接全量导入；这些用途仍需独立审批。
 
+## Controlled pilot keyword evaluation baseline
+
+5 条受控 OpenFDA 记录均已完成单条导入、发布、关键词检索和 citation 回溯。关键词基线评估集位于 `apps/api/fixtures/evaluation/openfda-controlled-pilot-v1.json`，覆盖 ARTHROTEC、bupropion、PACLITAXEL、Bleomycin 和 Amikacin Sulfate，并包含事实检索、术语检索、多证据、无答案和范围外案例。评估案例绑定记录版本、章节和 source locator，保留 registry、pilot manifest、selection draft 与 candidate pool 的哈希，且明确标记为不用于临床验证。
+
+可以使用下方命令运行本地关键词策略评估：
+
+```powershell
+uv run --project apps/api python -m app.evaluation.cli `
+  --dataset-name openfda-controlled-pilot `
+  --dataset-version v1 `
+  --strategy keyword `
+  --limit 10
+```
+
+该评估只使用已经发布的 5 条受控记录并写入本地评估运行结果；它不会导入新资料、调用外部 API、调用 embedding 或创建向量索引。评估结果用于建立 keyword retrieval 基线，不构成临床验证、医疗建议或对 embedding 的授权。下一阶段必须单独通过 Embedding Authorization Gate，才能讨论对这 5 条记录进行小范围 embedding/vector index 试点。
+
 ## 单标签试点导入
 
 清洗并不等于允许入库。当前 `docs/source-registry.json` 仅对上述冻结的 5 条 OpenFDA 记录授予受控试点许可：允许 `ingest`、`index`、`display_excerpt`，并继续明确禁止批量导入。下方命令只能用于该正式 manifest 中的一条记录，不能绕过登记门禁或扩大到其他数据。
