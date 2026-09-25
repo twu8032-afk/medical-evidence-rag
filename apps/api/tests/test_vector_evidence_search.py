@@ -71,6 +71,36 @@ async def test_vector_search_uses_complete_published_snapshot_and_audits(databas
 
 
 @pytest.mark.asyncio
+async def test_vector_search_can_record_threshold_diagnostics_without_changing_results(database_engine: AsyncEngine):
+    imported = await import_fixture(database_engine)
+    provider = SearchEmbeddingProvider()
+    await build_vector_index(
+        database_engine,
+        IndexBuildCommand("vector-diagnostics-2024-03", (imported.document_version_id,)),
+        provider,
+        2,
+        "vector-diagnostics-build",
+    )
+
+    response = await search_evidence(
+        database_engine,
+        "禁忌症核对",
+        EvidenceFilters(document_type=DocumentType.DRUG_LABEL, limit=1),
+        "vector-diagnostics-request",
+        RetrievalStrategy.VECTOR,
+        provider,
+        include_diagnostics=True,
+    )
+
+    diagnostics = response.retrieval_config["diagnostics"]
+    assert response.total_candidates == 2
+    assert diagnostics["candidate_count_before_threshold"] == 2
+    assert diagnostics["candidate_count_after_threshold"] == 2
+    assert diagnostics["max_similarity"] == 1.0
+    assert diagnostics["returned_citations"][0]["rank"] == 1
+
+
+@pytest.mark.asyncio
 async def test_vector_search_filters_results_below_similarity_threshold(database_engine: AsyncEngine):
     imported = await import_fixture(database_engine)
     index_provider = SearchEmbeddingProvider()

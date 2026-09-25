@@ -139,10 +139,10 @@ async def _vector_rows(
     filters: EvidenceFilters,
     index_version_id: UUID,
     min_similarity: float,
+    include_diagnostics: bool = False,
 ):
-    statement = """
+    base_statement = """
         SELECT
-          COUNT(*) OVER() AS total_candidates,
           chunk.id,
           chunk.citation_id,
           chunk.text,
@@ -169,7 +169,6 @@ async def _vector_rows(
         WHERE embedding.index_version_id = CAST(:index_version_id AS uuid)
           AND index_version.status = 'published'
           AND document_version.status = 'published'
-          AND 1 - (embedding.embedding <=> CAST(:query_vector AS vector)) >= :min_similarity
     """
     parameters: dict[str, object] = {
         "query_vector": "[" + ",".join(format(value, ".10g") for value in query_vector) + "]",
@@ -178,19 +177,44 @@ async def _vector_rows(
         "min_similarity": min_similarity,
     }
     if filters.document_type is not None:
-        statement += " AND source_document.document_type = :document_type"
+        base_statement += " AND source_document.document_type = :document_type"
         parameters["document_type"] = filters.document_type.value
     if filters.organization is not None:
-        statement += " AND source_document.organization = :organization"
+        base_statement += " AND source_document.organization = :organization"
         parameters["organization"] = filters.organization
     if filters.version is not None:
-        statement += " AND document_version.version_label = :version"
+        base_statement += " AND document_version.version_label = :version"
         parameters["version"] = filters.version
     if filters.effective_date is not None:
-        statement += " AND document_version.effective_date = :effective_date"
+        base_statement += " AND document_version.effective_date = :effective_date"
         parameters["effective_date"] = filters.effective_date
-    statement += " ORDER BY embedding.embedding <=> CAST(:query_vector AS vector), chunk.citation_id LIMIT :limit"
-    return (await session.execute(text(statement), parameters)).mappings().all()
+    filtered_statement = (
+        "SELECT COUNT(*) OVER() AS total_candidates, * FROM ("
+        + base_statement
+        + ") AS candidates WHERE score >= :min_similarity "
+        "ORDER BY score DESC, citation_id LIMIT :limit"
+    )
+    rows = (await session.execute(text(filtered_statement), parameters)).mappings().all()
+    if not include_diagnostics:
+        return rows, None
+
+    stats_statement = (
+        "SELECT COUNT(*) AS candidate_count_before_threshold, "
+        "COUNT(*) FILTER (WHERE score >= :min_similarity) AS candidate_count_after_threshold, "
+        "MAX(score) AS max_similarity FROM ("
+        + base_statement
+        + ") AS candidates"
+    )
+    stats = (await session.execute(text(stats_statement), parameters)).mappings().one()
+    return rows, {
+        "candidate_count_before_threshold": int(stats["candidate_count_before_threshold"]),
+        "candidate_count_after_threshold": int(stats["candidate_count_after_threshold"]),
+        "max_similarity": float(stats["max_similarity"]) if stats["max_similarity"] is not None else None,
+        "returned_citations": [
+            {"citation_id": row["citation_id"], "rank": rank, "score": float(row["score"])}
+            for rank, row in enumerate(rows, start=1)
+        ],
+    }
 
 
 async def search_evidence(
@@ -202,6 +226,7 @@ async def search_evidence(
     embedding_provider: EmbeddingProvider | None = None,
     record_audit: bool = True,
     vector_min_similarity: float | None = None,
+    include_diagnostics: bool = False,
 ) -> EvidenceSearchResponse:
     """Retrieve ranked evidence, optionally recording its own audit entry."""
     started_at = perf_counter()
@@ -249,7 +274,14 @@ async def search_evidence(
                 )
                 await session.commit()
                 raise EvidenceSearchError(error.code, error.detail) from error
-            rows = await _vector_rows(session, embedding.vector, filters, index_version.id, min_similarity)
+            rows, diagnostics = await _vector_rows(
+                session,
+                embedding.vector,
+                filters,
+                index_version.id,
+                min_similarity,
+                include_diagnostics,
+            )
             selected = list(rows)
             total_candidates = int(rows[0]["total_candidates"]) if rows else 0
             index_version_ids = [index_version.id]
@@ -263,6 +295,8 @@ async def search_evidence(
                 "min_similarity": min_similarity,
                 "threshold_strategy": "absolute-cosine-v1",
             }
+            if diagnostics is not None:
+                retrieval_config["diagnostics"] = diagnostics
             model_config = index_version.embedding_config
         else:
             rows = (await session.execute(_candidate_statement(filters))).all()

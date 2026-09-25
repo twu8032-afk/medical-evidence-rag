@@ -30,7 +30,7 @@ from app.evaluation.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-from app.evaluation.rrf import reciprocal_rank_fusion
+from app.evaluation.rrf import reciprocal_rank_fusion, reciprocal_rank_fusion_diagnostics
 from app.indexing.embedding import EmbeddingProvider
 from app.retrieval.service import EvidenceFilters, search_evidence
 from app.db.models import DocumentType, RetrievalStrategy
@@ -128,6 +128,7 @@ def _case_metrics(
     cost_microunits: int,
     k: int,
     failure_code: str | None = None,
+    retrieval_diagnostics: dict[str, object] | None = None,
 ) -> dict[str, object]:
     relevant = set(acceptable_citation_ids)
     is_refusal = expected_status in {AnswerStatus.INSUFFICIENT_EVIDENCE, AnswerStatus.OUT_OF_SCOPE}
@@ -138,7 +139,7 @@ def _case_metrics(
         "citation_precision": citation_precision(returned_citation_ids, relevant),
         "citation_coverage": citation_coverage(returned_citation_ids, relevant),
     }
-    return {
+    metrics = {
         "status_correct": actual_status == expected_status,
         "is_refusal_case": is_refusal,
         "execution_status": "failed" if failure_code else "succeeded",
@@ -147,6 +148,9 @@ def _case_metrics(
         "cost_microunits": cost_microunits,
         **rank_metrics,
     }
+    if retrieval_diagnostics is not None:
+        metrics["retrieval_diagnostics"] = retrieval_diagnostics
+    return metrics
 
 
 async def run_evaluation(
@@ -236,6 +240,7 @@ async def run_evaluation(
     for dataset_case in command.dataset.cases:
         persisted_case = persisted_by_question[dataset_case.question]
         started_at = perf_counter()
+        retrieval_diagnostics: dict[str, object] | None = None
         try:
             filters = _filters(dataset_case.filters, command.limit, command.index_version_id)
             if command.strategy == "rrf":
@@ -261,8 +266,17 @@ async def run_evaluation(
                         RetrievalStrategy.VECTOR,
                         embedding_provider,
                         record_audit=False,
+                        include_diagnostics=True,
                     )
                     selected_index_version_ids.update(vector.index_version_ids)
+                    retrieval_diagnostics = {
+                        "keyword": {"returned_count": len(keyword.results)},
+                        "vector": vector.retrieval_config.get("diagnostics", {}),
+                        "rrf": reciprocal_rank_fusion_diagnostics(
+                            {"keyword": keyword.results, "vector": vector.results},
+                            minimum_contributors=2,
+                        ),
+                    }
                     fused = reciprocal_rank_fusion(
                         {"keyword": keyword.results, "vector": vector.results},
                         minimum_contributors=2,
@@ -285,9 +299,11 @@ async def run_evaluation(
                     command.strategy,
                     embedding_provider,
                     record_audit=False,
+                    include_diagnostics=True,
                 )
                 if command.strategy == RetrievalStrategy.VECTOR:
                     selected_index_version_ids.update(answer.index_version_ids)
+                    retrieval_diagnostics = answer.retrieval_config.get("diagnostics")
                 returned_citation_ids = [result.citation_id for result in answer.results]
                 actual_status = answer.status
             failure_reason = None
@@ -310,6 +326,7 @@ async def run_evaluation(
             cost_microunits,
             command.limit,
             failure_code,
+            retrieval_diagnostics,
         )
         case_metrics.append(metrics)
         category_metrics[persisted_case.category].append(metrics)

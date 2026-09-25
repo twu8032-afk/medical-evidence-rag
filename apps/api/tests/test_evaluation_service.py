@@ -27,6 +27,30 @@ def test_structured_source_selector_uses_stable_locator_key():
     )
 
 
+def test_rrf_diagnostics_are_persisted_in_case_metrics_shape():
+    diagnostics = {
+        "keyword": {"returned_count": 2},
+        "vector": {"candidate_count_before_threshold": 264, "candidate_count_after_threshold": 0},
+        "rrf": {"minimum_contributors": 2, "filtered_by_consensus": {}},
+    }
+
+    from app.evaluation.service import _case_metrics
+
+    metrics = _case_metrics(
+        AnswerStatus.ANSWERED,
+        AnswerStatus.INSUFFICIENT_EVIDENCE,
+        [],
+        ["CIT-expected"],
+        {"CIT-expected": 3},
+        10,
+        0,
+        10,
+        retrieval_diagnostics=diagnostics,
+    )
+
+    assert metrics["retrieval_diagnostics"] == diagnostics
+
+
 @pytest.mark.asyncio
 async def test_evaluation_run_persists_reproducible_results_without_query_audits(database_engine: AsyncEngine):
     await import_markdown_document(database_engine, import_command("2023.06.md", "2023.06", date(2023, 6, 1)))

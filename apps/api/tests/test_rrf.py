@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from app.db.models import DocumentType
-from app.evaluation.rrf import reciprocal_rank_fusion
+from app.evaluation.rrf import reciprocal_rank_fusion, reciprocal_rank_fusion_diagnostics
 from app.schemas.evidence import EvidenceSearchResult
 
 
@@ -56,3 +56,19 @@ def test_rrf_can_require_consensus_across_rankings():
     )
 
     assert [item.result.citation_id for item in fused] == ["CIT-shared"]
+
+
+def test_rrf_diagnostics_explain_consensus_filtering():
+    diagnostics = reciprocal_rank_fusion_diagnostics(
+        {
+            "keyword": [result("CIT-keyword"), result("CIT-shared")],
+            "vector": [result("CIT-shared"), result("CIT-vector")],
+        },
+        minimum_contributors=2,
+    )
+
+    assert diagnostics["branch_counts"] == {"keyword": 2, "vector": 2}
+    assert diagnostics["union_count"] == 3
+    assert diagnostics["fused_count_before_limit"] == 1
+    assert diagnostics["filtered_by_consensus"]["CIT-keyword"]["contributing_ranks"] == {"keyword": 1}
+    assert diagnostics["filtered_by_consensus"]["CIT-keyword"]["reason"] == "requires_2_contributors"

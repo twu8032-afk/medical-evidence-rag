@@ -121,6 +121,7 @@ async def answer_evidence(
     strategy: RetrievalStrategy = RetrievalStrategy.KEYWORD,
     embedding_provider: EmbeddingProvider | None = None,
     record_audit: bool = True,
+    include_diagnostics: bool = False,
 ) -> EvidenceAnswerResponse:
     """Apply safety policy, retrieve evidence, compose, validate, and audit one answer."""
     started_at = perf_counter()
@@ -164,6 +165,7 @@ async def answer_evidence(
         strategy,
         embedding_provider,
         record_audit=False,
+        include_diagnostics=include_diagnostics,
     )
     retrieval_config = {
         **retrieval.retrieval_config,
