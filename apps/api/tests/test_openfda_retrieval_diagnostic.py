@@ -14,6 +14,12 @@ STEP7_REPORT = (
     / "evaluation-pilots"
     / "openfda-controlled-retrieval-step7-rrf-v1.md"
 )
+QUALITY_GATE_REPORT = (
+    Path(__file__).resolve().parents[3]
+    / "docs"
+    / "evaluation-pilots"
+    / "openfda-controlled-retrieval-quality-gate-v2.md"
+)
 
 
 def test_openfda_retrieval_diagnostic_is_a_bounded_auditable_report():
@@ -71,3 +77,18 @@ def test_openfda_step7_report_records_bounded_experiment_and_no_promotion():
     assert "Production/default promotion: rejected for now." in report
     assert "FAIL / HOLD" in report
     assert "not a silent Vector-to-Keyword fallback" in report
+
+
+def test_openfda_step8_quality_gate_report_records_fixed_runs_and_boundary():
+    report = QUALITY_GATE_REPORT.read_text(encoding="utf-8")
+
+    assert "0d6d2023-82f8-42e4-9dcb-987467d293bc" in report
+    assert "dbbeba80-5f5d-461c-8e95-4dd37ae491b3" in report
+    assert "4abd96d2-34bf-4290-8ebf-ba6002bd49e2" in report
+    assert "264 indexed and embedded chunks" in report
+    assert "FAIL / HOLD" in report
+    assert "Keyword remains the default" in report
+    assert "ordinary frontend must not expose a Vector/RRF strategy switch" in report
+    assert "minimum_contributors=1" in report
+    assert "do not contain a new `retrieval_diagnostics` object" in report
+    assert "Do not expand beyond the five authorized records" in report

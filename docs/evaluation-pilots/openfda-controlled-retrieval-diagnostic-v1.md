@@ -94,4 +94,4 @@ That instrumentation must be tested first. Only after it identifies a single cau
 - [x] Step 5: instrument the missing per-case retrieval diagnostics. See commit `155a430`.
 - [x] Step 6: classify the root cause from the bounded persisted evidence. See `openfda-controlled-retrieval-root-cause-v1.md`.
 - [x] Step 7: run one bounded, zero- or low-cost optimization and re-evaluate. See `openfda-controlled-retrieval-step7-rrf-v1.md`.
-- [ ] Step 8: re-run the Retrieval Quality Gate.
+- [x] Step 8: re-run the Retrieval Quality Gate. See `openfda-controlled-retrieval-quality-gate-v2.md`.

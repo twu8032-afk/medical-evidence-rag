@@ -85,4 +85,4 @@ The explicit internal strategy and diagnostic record are important: this behavio
 - [x] Provenance and citation IDs remained available.
 - [x] No source data, authorization, index, or frontend default changed.
 - [x] The quality Gate remains `FAIL / HOLD`.
-- [ ] Step 8: re-run the Retrieval Quality Gate after a separately approved evaluation plan.
+- [x] Step 8: re-run the Retrieval Quality Gate. See `openfda-controlled-retrieval-quality-gate-v2.md`.
