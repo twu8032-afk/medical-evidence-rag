@@ -111,9 +111,9 @@ describe('App', () => {
 
   it('sends version and effective-date filters to the evidence API', async () => {
     const wrapper = mount(App)
-    await wrapper.findAll('select')[1].setValue('drug_label')
-    await wrapper.findAll('select')[3].setValue('2023.06')
-    await wrapper.findAll('select')[4].setValue('2023-06-01')
+    await wrapper.findAll('select')[0].setValue('drug_label')
+    await wrapper.findAll('select')[2].setValue('2023.06')
+    await wrapper.findAll('select')[3].setValue('2023-06-01')
     await searchFor(wrapper, '阿尔法宁片皮疹不良反应')
 
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
@@ -127,13 +127,13 @@ describe('App', () => {
     }))
   })
 
-  it('sends an explicit vector strategy when semantic verification is selected', async () => {
+  it('keeps vector and hybrid strategies out of the ordinary user interface', async () => {
     const wrapper = mount(App)
-    await wrapper.get('select[name="retrieval-strategy"]').setValue('vector')
     await searchFor(wrapper, '阿尔法宁片有哪些禁忌症？')
 
+    expect(wrapper.find('select[name="retrieval-strategy"]').exists()).toBe(false)
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
-      body: expect.stringContaining('"strategy":"vector"'),
+      body: expect.stringContaining('"strategy":"keyword"'),
     }))
   })
 

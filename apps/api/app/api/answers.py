@@ -29,6 +29,7 @@ async def answer_with_published_evidence(
             request.state.request_id,
             payload.strategy,
             _embedding_provider(request.app.state.settings) if payload.strategy == "vector" else None,
+            vector_min_similarity=request.app.state.settings.vector_min_similarity,
         )
     except EvidenceSearchError as error:
         response_status = (

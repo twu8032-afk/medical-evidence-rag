@@ -47,6 +47,7 @@ async def search_published_evidence(
             request.state.request_id,
             strategy,
             _embedding_provider(request.app.state.settings) if strategy == RetrievalStrategy.VECTOR else None,
+            vector_min_similarity=request.app.state.settings.vector_min_similarity,
         )
     except EvidenceSearchError as error:
         response_status = (

@@ -110,13 +110,6 @@ onMounted(async () => {
 
         <div class="filters" aria-label="资料筛选">
           <label>
-            检索方式
-            <select v-model="filters.retrievalStrategy" name="retrieval-strategy">
-              <option value="keyword">关键词核对</option>
-              <option value="vector">语义核对</option>
-            </select>
-          </label>
-          <label>
             资料类型
             <select v-model="filters.documentType">
               <option value="all">全部类型</option>

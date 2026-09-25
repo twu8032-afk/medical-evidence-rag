@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import and_, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from app.core.config import get_settings
 from app.db.models import (
     AnswerStatus,
     Chunk,
@@ -132,7 +133,13 @@ async def _select_vector_index(session, filters: EvidenceFilters, provider: Embe
     return index_version
 
 
-async def _vector_rows(session, query_vector: tuple[float, ...], filters: EvidenceFilters, index_version_id: UUID):
+async def _vector_rows(
+    session,
+    query_vector: tuple[float, ...],
+    filters: EvidenceFilters,
+    index_version_id: UUID,
+    min_similarity: float,
+):
     statement = """
         SELECT
           COUNT(*) OVER() AS total_candidates,
@@ -162,11 +169,13 @@ async def _vector_rows(session, query_vector: tuple[float, ...], filters: Eviden
         WHERE embedding.index_version_id = CAST(:index_version_id AS uuid)
           AND index_version.status = 'published'
           AND document_version.status = 'published'
+          AND 1 - (embedding.embedding <=> CAST(:query_vector AS vector)) >= :min_similarity
     """
     parameters: dict[str, object] = {
         "query_vector": "[" + ",".join(format(value, ".10g") for value in query_vector) + "]",
         "index_version_id": str(index_version_id),
         "limit": filters.limit,
+        "min_similarity": min_similarity,
     }
     if filters.document_type is not None:
         statement += " AND source_document.document_type = :document_type"
@@ -192,6 +201,7 @@ async def search_evidence(
     strategy: RetrievalStrategy = RetrievalStrategy.KEYWORD,
     embedding_provider: EmbeddingProvider | None = None,
     record_audit: bool = True,
+    vector_min_similarity: float | None = None,
 ) -> EvidenceSearchResponse:
     """Retrieve ranked evidence, optionally recording its own audit entry."""
     started_at = perf_counter()
@@ -199,14 +209,47 @@ async def search_evidence(
     async with session_factory() as session:
         filter_config = _filter_config(filters)
         if strategy == RetrievalStrategy.VECTOR:
+            min_similarity = (
+                get_settings().vector_min_similarity if vector_min_similarity is None else vector_min_similarity
+            )
             if embedding_provider is None:
                 raise EvidenceSearchError("embedding_not_configured", "Embedding API credentials are not configured.")
             index_version = await _select_vector_index(session, filters, embedding_provider)
             try:
                 embedding = (await embedding_provider.embed([query]))[0]
             except EmbeddingProviderError as error:
+                failure_retrieval_config = {
+                    "strategy": "vector-exact-cosine-v1",
+                    "filters": filter_config,
+                    "limit": filters.limit,
+                    "index_version_ids": [str(index_version.id)],
+                    "embedding": index_version.embedding_config,
+                    "min_similarity": min_similarity,
+                    "failure": {
+                        "service_unavailable": True,
+                        "code": error.code,
+                        "detail": error.detail,
+                    },
+                    "degradation": {
+                        "applied": False,
+                        "reason": "Keyword fallback is not configured for vector retrieval.",
+                    },
+                }
+                session.add(
+                    QueryAudit(
+                        request_id=request_id,
+                        query=query,
+                        answer_status=AnswerStatus.INSUFFICIENT_EVIDENCE,
+                        index_version_id=index_version.id,
+                        retrieval_config=failure_retrieval_config,
+                        model_config=index_version.embedding_config,
+                        latency_ms=int((perf_counter() - started_at) * 1000),
+                        cost_microunits=0,
+                    )
+                )
+                await session.commit()
                 raise EvidenceSearchError(error.code, error.detail) from error
-            rows = await _vector_rows(session, embedding.vector, filters, index_version.id)
+            rows = await _vector_rows(session, embedding.vector, filters, index_version.id, min_similarity)
             selected = list(rows)
             total_candidates = int(rows[0]["total_candidates"]) if rows else 0
             index_version_ids = [index_version.id]
@@ -217,6 +260,8 @@ async def search_evidence(
                 "index_version_ids": [str(index_version.id)],
                 "embedding": index_version.embedding_config,
                 "query_embedding_latency_ms": embedding.latency_ms,
+                "min_similarity": min_similarity,
+                "threshold_strategy": "absolute-cosine-v1",
             }
             model_config = index_version.embedding_config
         else:
