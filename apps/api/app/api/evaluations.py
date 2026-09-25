@@ -10,9 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.evidence import _embedding_provider
+from app.core.config import REPOSITORY_ROOT
 from app.db.models import EvaluationCaseResult, EvaluationRun
 from app.evaluation.catalog import EvaluationDatasetError, load_fixture_dataset
 from app.evaluation.service import EvaluationRunCommand, EvaluationRunError, run_evaluation
+from app.registry.catalog import SourceRegistryError, load_source_registry
+from app.registry.openfda_pilot import OpenFdaPilotAuthorizationError, load_openfda_embedding_authorization
 from app.schemas.evaluations import (
     EvaluationCaseResultResponse,
     EvaluationRunDetailResponse,
@@ -66,6 +69,24 @@ async def _load_run(request: Request, run_id: UUID) -> EvaluationRun:
     return run
 
 
+def _evaluation_embedding_provider(settings, dataset_name: str):
+    """Apply the retry limit only when evaluating the authorized OpenFDA pilot."""
+    max_retries = 0
+    if dataset_name == "openfda-controlled-pilot":
+        registry_entries = load_source_registry(
+            settings.source_registry_manifest_path,
+            registry_root=settings.source_registry_root,
+        )
+        authorization = load_openfda_embedding_authorization(
+            settings.openfda_embedding_manifest_path,
+            registry_entries,
+            settings.source_registry_manifest_path,
+            REPOSITORY_ROOT,
+        )
+        max_retries = authorization.max_retry_per_request
+    return _embedding_provider(settings, max_retries=max_retries)
+
+
 @router.post("/evaluations/runs", response_model=EvaluationRunResponse, status_code=status.HTTP_201_CREATED)
 async def create_evaluation_run(payload: EvaluationRunRequest, request: Request) -> EvaluationRunResponse:
     try:
@@ -80,10 +101,12 @@ async def create_evaluation_run(payload: EvaluationRunRequest, request: Request)
                     index_version_id=payload.index_version_id,
                     code_revision=_code_revision(),
                 ),
-                _embedding_provider(request.app.state.settings) if payload.strategy in {"vector", "rrf"} else None,
+                _evaluation_embedding_provider(request.app.state.settings, payload.dataset_name)
+                if payload.strategy in {"vector", "rrf"}
+                else None,
             )
         )
-    except (EvaluationDatasetError, EvaluationRunError) as error:
+    except (EvaluationDatasetError, EvaluationRunError, SourceRegistryError, OpenFdaPilotAuthorizationError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
 

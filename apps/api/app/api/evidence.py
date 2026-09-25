@@ -13,7 +13,7 @@ from app.schemas.evidence import CitationResponse, EvidenceSearchResponse
 router = APIRouter(tags=["evidence"])
 
 
-def _embedding_provider(settings: Settings) -> SiliconFlowEmbeddingProvider:
+def _embedding_provider(settings: Settings, max_retries: int = 0) -> SiliconFlowEmbeddingProvider:
     if settings.embedding_provider != "siliconflow":
         raise EvidenceSearchError("embedding_provider_unsupported", "The configured embedding provider is not supported.")
     if not settings.embedding_api_key:
@@ -24,6 +24,7 @@ def _embedding_provider(settings: Settings) -> SiliconFlowEmbeddingProvider:
         model_name=settings.embedding_model,
         dimensions=settings.embedding_dimensions,
         timeout_seconds=settings.embedding_timeout_seconds,
+        max_retries=max_retries,
     )
 
 

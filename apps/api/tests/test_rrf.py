@@ -44,3 +44,15 @@ def test_rrf_deduplicates_citations_and_retains_contributing_ranks():
 def test_rrf_requires_positive_constant():
     with pytest.raises(ValueError, match="positive"):
         reciprocal_rank_fusion({"keyword": [result("CIT-a")]}, rrf_k=0)
+
+
+def test_rrf_can_require_consensus_across_rankings():
+    fused = reciprocal_rank_fusion(
+        {
+            "keyword": [result("CIT-a"), result("CIT-shared")],
+            "vector": [result("CIT-shared"), result("CIT-vector-only")],
+        },
+        minimum_contributors=2,
+    )
+
+    assert [item.result.citation_id for item in fused] == ["CIT-shared"]

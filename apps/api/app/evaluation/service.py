@@ -172,7 +172,7 @@ async def run_evaluation(
             "limit": command.limit,
             "record_user_audits": False,
             **(
-                {"strategy": "rrf-keyword-vector-v1", "rrf_k": 60}
+                {"strategy": "rrf-keyword-vector-v1", "rrf_k": 60, "minimum_contributors": 2}
                 if command.strategy == "rrf"
                 else {"strategy": "keyword-structured-field-pruning-v2"}
                 if command.strategy == RetrievalStrategy.KEYWORD
@@ -263,7 +263,10 @@ async def run_evaluation(
                         record_audit=False,
                     )
                     selected_index_version_ids.update(vector.index_version_ids)
-                    fused = reciprocal_rank_fusion({"keyword": keyword.results, "vector": vector.results})[: command.limit]
+                    fused = reciprocal_rank_fusion(
+                        {"keyword": keyword.results, "vector": vector.results},
+                        minimum_contributors=2,
+                    )[: command.limit]
                     fused_results = [item.result for item in fused]
                     returned_citation_ids = [result.citation_id for result in fused_results]
                     actual_status = (

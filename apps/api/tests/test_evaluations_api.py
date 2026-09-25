@@ -7,6 +7,8 @@ from app.db.database import SqlAlchemyDatabase
 from app.ingestion.service import import_markdown_document
 from app.main import create_app
 from app.api.evaluations import _code_revision
+from app.api.evaluations import _evaluation_embedding_provider
+from app.core.config import Settings
 from test_document_import_service import import_command
 
 
@@ -49,3 +51,29 @@ def test_evaluation_code_revision_is_optional_when_packaged_without_git_metadata
     packaged_module.touch()
 
     assert _code_revision(packaged_module) is None
+
+
+def test_openfda_evaluation_provider_uses_authorized_retry_limit(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class Authorization:
+        max_retry_per_request = 2
+
+    monkeypatch.setattr(
+        "app.api.evaluations.load_source_registry",
+        lambda *args, **kwargs: (object(),),
+    )
+    monkeypatch.setattr(
+        "app.api.evaluations.load_openfda_embedding_authorization",
+        lambda *args, **kwargs: Authorization(),
+    )
+
+    def fake_provider(settings, max_retries=0):
+        captured["max_retries"] = max_retries
+        return object()
+
+    monkeypatch.setattr("app.api.evaluations._embedding_provider", fake_provider)
+
+    _evaluation_embedding_provider(Settings(embedding_api_key="test-key"), "openfda-controlled-pilot")
+
+    assert captured["max_retries"] == 2

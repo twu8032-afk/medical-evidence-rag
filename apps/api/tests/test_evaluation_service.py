@@ -101,6 +101,7 @@ async def test_rrf_evaluation_uses_published_vector_snapshot_without_user_audits
         "record_user_audits": False,
         "strategy": "rrf-keyword-vector-v1",
         "rrf_k": 60,
+        "minimum_contributors": 2,
     }
     session_factory = async_sessionmaker(database_engine)
     async with session_factory() as session:

@@ -16,10 +16,13 @@ class FusedEvidence:
 def reciprocal_rank_fusion(
     rankings: dict[str, Iterable[EvidenceSearchResult]],
     rrf_k: int = 60,
+    minimum_contributors: int = 1,
 ) -> list[FusedEvidence]:
     """Merge citation-ranked lists while retaining every source rank used."""
     if rrf_k < 1:
         raise ValueError("rrf_k must be positive.")
+    if minimum_contributors < 1:
+        raise ValueError("minimum_contributors must be positive.")
     scores: dict[str, float] = {}
     results: dict[str, EvidenceSearchResult] = {}
     contributing_ranks: dict[str, dict[str, int]] = {}
@@ -36,6 +39,7 @@ def reciprocal_rank_fusion(
         (
             FusedEvidence(results[citation_id], score, contributing_ranks[citation_id])
             for citation_id, score in scores.items()
+            if len(contributing_ranks[citation_id]) >= minimum_contributors
         ),
         key=lambda item: (-item.score, item.result.citation_id),
     )
