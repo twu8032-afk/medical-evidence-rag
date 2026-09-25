@@ -127,6 +127,7 @@ def _case_metrics(
     latency_ms: int,
     cost_microunits: int,
     k: int,
+    failure_code: str | None = None,
 ) -> dict[str, object]:
     relevant = set(acceptable_citation_ids)
     is_refusal = expected_status in {AnswerStatus.INSUFFICIENT_EVIDENCE, AnswerStatus.OUT_OF_SCOPE}
@@ -140,6 +141,8 @@ def _case_metrics(
     return {
         "status_correct": actual_status == expected_status,
         "is_refusal_case": is_refusal,
+        "execution_status": "failed" if failure_code else "succeeded",
+        "failure_code": failure_code,
         "latency_ms": latency_ms,
         "cost_microunits": cost_microunits,
         **rank_metrics,
@@ -218,6 +221,7 @@ async def run_evaluation(
 
     case_metrics: list[dict[str, object]] = []
     category_metrics: dict[str, list[dict[str, object]]] = defaultdict(list)
+    selected_index_version_ids: set[UUID] = set()
     async with session_factory() as session:
         persisted_cases = list(
             await session.scalars(
@@ -258,6 +262,7 @@ async def run_evaluation(
                         embedding_provider,
                         record_audit=False,
                     )
+                    selected_index_version_ids.update(vector.index_version_ids)
                     fused = reciprocal_rank_fusion({"keyword": keyword.results, "vector": vector.results})[: command.limit]
                     fused_results = [item.result for item in fused]
                     returned_citation_ids = [result.citation_id for result in fused_results]
@@ -278,14 +283,18 @@ async def run_evaluation(
                     embedding_provider,
                     record_audit=False,
                 )
+                if command.strategy == RetrievalStrategy.VECTOR:
+                    selected_index_version_ids.update(answer.index_version_ids)
                 returned_citation_ids = [result.citation_id for result in answer.results]
                 actual_status = answer.status
             failure_reason = None
+            failure_code = None
             cost_microunits = 0
         except Exception as error:  # Persist failures as evaluable run evidence.
             returned_citation_ids = []
             actual_status = AnswerStatus.INSUFFICIENT_EVIDENCE
             failure_reason = f"{type(error).__name__}: {error}"
+            failure_code = getattr(error, "code", None) or type(error).__name__
             cost_microunits = 0
         latency_ms = int((perf_counter() - started_at) * 1000)
         metrics = _case_metrics(
@@ -297,6 +306,7 @@ async def run_evaluation(
             latency_ms,
             cost_microunits,
             command.limit,
+            failure_code,
         )
         case_metrics.append(metrics)
         category_metrics[persisted_case.category].append(metrics)
@@ -326,6 +336,8 @@ async def run_evaluation(
     async with session_factory.begin() as session:
         persisted_run = await session.get(EvaluationRun, run.id)
         assert persisted_run is not None
+        if len(selected_index_version_ids) == 1:
+            persisted_run.index_version_id = next(iter(selected_index_version_ids))
         persisted_run.status = "succeeded"
         persisted_run.summary_metrics = summary
         persisted_run.finished_at = datetime.now(timezone.utc)

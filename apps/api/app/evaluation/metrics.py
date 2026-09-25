@@ -61,18 +61,23 @@ def percentile(values: Iterable[int], percentile_value: int) -> float | None:
 
 def aggregate_metrics(case_metrics: Iterable[dict[str, object]]) -> dict[str, object]:
     metrics = list(case_metrics)
+    completed_metrics = [metric for metric in metrics if metric.get("execution_status") != "failed"]
 
     def average(key: str) -> float | None:
-        values = [float(metric[key]) for metric in metrics if metric.get(key) is not None]
+        values = [float(metric[key]) for metric in completed_metrics if metric.get(key) is not None]
         return sum(values) / len(values) if values else None
 
-    statuses = [bool(metric["status_correct"]) for metric in metrics]
-    refusal_metrics = [metric for metric in metrics if metric.get("is_refusal_case")]
+    statuses = [bool(metric["status_correct"]) for metric in completed_metrics]
+    failed_cases = [metric for metric in metrics if metric.get("execution_status") == "failed"]
+    refusal_metrics = [metric for metric in completed_metrics if metric.get("is_refusal_case")]
     refusal_values = [bool(metric["status_correct"]) for metric in refusal_metrics]
     latency_values = [int(metric["latency_ms"]) for metric in metrics if metric.get("latency_ms") is not None]
     cost_values = [int(metric["cost_microunits"]) for metric in metrics if metric.get("cost_microunits") is not None]
     return {
         "case_count": len(metrics),
+        "completed_case_count": len(metrics) - len(failed_cases),
+        "failed_case_count": len(failed_cases),
+        "failure_rate": len(failed_cases) / len(metrics) if metrics else None,
         "recall_at_k": average("recall_at_k"),
         "mrr": average("reciprocal_rank"),
         "ndcg_at_k": average("ndcg_at_k"),

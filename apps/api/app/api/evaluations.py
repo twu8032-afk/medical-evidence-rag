@@ -148,6 +148,9 @@ async def get_evaluation_report(run_id: UUID, request: Request) -> PlainTextResp
         "p95_latency_ms",
         "total_cost_microunits",
         "average_cost_microunits",
+        "completed_case_count",
+        "failed_case_count",
+        "failure_rate",
     ):
         lines.append(f"- {key}: `{metrics.get(key)}`")
     source_snapshot = run.dataset_governance.get("source_snapshot")

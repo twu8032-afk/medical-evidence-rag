@@ -95,6 +95,7 @@ async def test_rrf_evaluation_uses_published_vector_snapshot_without_user_audits
 
     assert run.status == "succeeded"
     assert run.strategy == "rrf"
+    assert run.index_version_id == index.index_version_id
     assert run.retrieval_config == {
         "limit": 10,
         "record_user_audits": False,

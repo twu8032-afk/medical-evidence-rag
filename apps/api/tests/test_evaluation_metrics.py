@@ -39,3 +39,50 @@ def test_rank_metrics_skip_no_evidence_cases_and_aggregate_refusal_accuracy():
     assert summary["p50_latency_ms"] == 10.0
     assert summary["p95_latency_ms"] == 14.5
     assert summary["total_cost_microunits"] == 2
+
+
+def test_aggregate_metrics_reports_failed_retrieval_cases_separately():
+    summary = aggregate_metrics(
+        [
+            {
+                "status_correct": False,
+                "is_refusal_case": False,
+                "execution_status": "failed",
+                "failure_code": "embedding_provider_unavailable",
+                "latency_ms": 30_000,
+                "cost_microunits": 0,
+            },
+            {
+                "status_correct": True,
+                "is_refusal_case": True,
+                "execution_status": "succeeded",
+                "failure_code": None,
+                "latency_ms": 5,
+                "cost_microunits": 0,
+            },
+        ]
+    )
+
+    assert summary["completed_case_count"] == 1
+    assert summary["failed_case_count"] == 1
+    assert summary["failure_rate"] == 0.5
+    assert summary["status_accuracy"] == 1.0
+
+
+def test_aggregate_metrics_treats_unclassified_failures_as_failed_cases():
+    summary = aggregate_metrics(
+        [
+            {
+                "status_correct": False,
+                "is_refusal_case": False,
+                "execution_status": "failed",
+                "failure_code": "RuntimeError",
+                "latency_ms": 12,
+                "cost_microunits": 0,
+            }
+        ]
+    )
+
+    assert summary["completed_case_count"] == 0
+    assert summary["failed_case_count"] == 1
+    assert summary["status_accuracy"] is None
