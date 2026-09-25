@@ -39,7 +39,7 @@ The RRF run deliberately uses `minimum_contributors=2`. The Step 7 `minimum_cont
 | P50 latency | 1,855.5 ms | 875 ms | Provider/network variance applies |
 | P95 latency | 23,349.15 ms | 22,237.7 ms | Too variable for a user-facing promise |
 
-Both runs completed all 8 cases. Of the 6 answerable cases, only the bupropion contraindications case returned its expected citation. The ARTHROTEC boxed-warning, PACLITAXEL multi-evidence, Bleomycin indications, and Amikacin description cases returned `insufficient_evidence`. The no-answer and out-of-scope cases both returned the expected refusal status with no citations.
+Both runs completed all 8 cases. Of the 6 answerable cases, only the bupropion contraindications case returned its expected citation. The ARTHROTEC boxed-warning, PACLITAXEL multi-evidence, Bleomycin indications, Amikacin description, and ARTHROTEC dosage-table cases returned `insufficient_evidence`. The no-answer and out-of-scope cases both returned the expected refusal status with no citations.
 
 ## Diagnostic evidence and limitations
 
@@ -79,4 +79,3 @@ The Step 7 single-contributor RRF experiment is not promoted: it improved recall
 - [x] Quality Gate decision recorded as `FAIL / HOLD`.
 - [x] Keyword remains the default and Vector/RRF remain internal-only.
 - [ ] New formal-run retrieval diagnostics are persisted and tested for the next diagnostic iteration.
-
