@@ -109,3 +109,12 @@ def test_answers_displays_multiple_versions_without_merging_them(database_engine
     assert payload["claims"] == []
     assert {result["version"] for result in payload["results"]} == {"2023.06", "2024.03"}
     assert "不合并为单一医学建议" in payload["detail"]
+
+
+def test_answers_endpoint_returns_answer_after_threshold_parameter_wiring(database_engine, test_database_url):
+    with TestClient(create_app(database=SqlAlchemyDatabase(test_database_url))) as client:
+        import_documents(client)
+        response = client.post("/api/answers", json={"query": "阿尔法宁片有哪些禁忌症？"})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "answered"

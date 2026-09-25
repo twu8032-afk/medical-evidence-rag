@@ -13,29 +13,29 @@ const searchPayload: {
   claims: Array<{ text: string; citation_ids: string[] }>
   results: Array<Record<string, unknown>>
 } = {
-  query: '阿尔法宁片有哪些禁忌症？',
+  query: 'ARTHROTEC boxed warning',
   strategy: 'keyword',
   status: 'answered',
   detail: '以下摘要仅整理本次检索到的已发布资料原文，供资料核对，不构成个体化医疗建议。',
-  answer: '- 资料原文指出：对本品活性成分或任一辅料已知有严重超敏反应的患者禁用。 [CIT-ALPANIN-2024-P12-C001]',
+  answer: '- 资料原文指出：ARTHROTEC 的 boxed warning 原文。 [CIT-OPENFDA-ARTHROTEC-C001]',
   claims: [{
-    text: '资料原文指出：对本品活性成分或任一辅料已知有严重超敏反应的患者禁用。',
-    citation_ids: ['CIT-ALPANIN-2024-P12-C001'],
+    text: '资料原文指出：ARTHROTEC 的 boxed warning 原文。',
+    citation_ids: ['CIT-OPENFDA-ARTHROTEC-C001'],
   }],
   results: [{
-    citation_id: 'CIT-ALPANIN-2024-P12-C001',
+    citation_id: 'CIT-OPENFDA-ARTHROTEC-C001',
     score: 9,
     matched_terms: ['禁忌症'],
-    document_title: '阿尔法宁片说明书（虚构演示资料）',
-    organization: '示例药品资料中心',
+    document_title: 'ARTHROTEC',
+    organization: 'U.S. Food and Drug Administration (OpenFDA)',
     document_type: 'drug_label',
-    version: '2024.03',
-    effective_date: '2024-03-01',
-    section_path: ['4.3 禁忌症'],
-    page_start: 12,
-    page_end: 12,
-    excerpt: '对本品活性成分或任一辅料已知有严重超敏反应的患者禁用。',
-    source_url: 'https://example.invalid/documents/alpanin',
+    version: '38-20250814',
+    effective_date: '2025-08-14',
+    section_path: ['Boxed warning'],
+    page_start: null,
+    page_end: null,
+    excerpt: 'ARTHROTEC 的 boxed warning 原文。',
+    source_url: 'https://api.fda.gov/drug/label.json?search=id:%22arthrotec%22',
   }],
 }
 
@@ -49,10 +49,10 @@ function mockFetch(searchResponse = searchPayload) {
     if (input.endsWith('/api/answers')) return Promise.resolve(new Response(JSON.stringify(searchResponse)))
     if (input.includes('/api/citations/')) {
       return Promise.resolve(new Response(JSON.stringify({
-        citation_id: 'CIT-ALPANIN-2024-P12-C001',
-        text: '对本品活性成分或任一辅料已知有严重超敏反应的患者禁用。',
-        section_text: '对本品活性成分或任一辅料已知有严重超敏反应的患者禁用。',
-        license_notice: '虚构演示资料，仅用于自动化测试和产品演示。',
+        citation_id: 'CIT-OPENFDA-ARTHROTEC-C001',
+        text: 'ARTHROTEC 的 boxed warning 原文。',
+        section_text: 'ARTHROTEC 的 boxed warning 原文。',
+        license_notice: 'OpenFDA 官方来源；仅用于受控内部资料核对演示。',
       })))
     }
     return Promise.reject(new Error(`Unexpected request: ${input}`))
@@ -80,29 +80,29 @@ describe('App', () => {
 
   it('renders database search evidence and loads its source context', async () => {
     const wrapper = mount(App)
-    await searchFor(wrapper, '阿尔法宁片有哪些禁忌症？')
+    await searchFor(wrapper, 'ARTHROTEC boxed warning')
 
     expect(wrapper.text()).toContain('已检索到依据')
-    expect(wrapper.text()).toContain('2024.03')
-    expect(wrapper.text()).toContain('4.3 禁忌症，第 12 页')
+    expect(wrapper.text()).toContain('38-20250814')
+    expect(wrapper.text()).toContain('Boxed warning，页码未标注')
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({ method: 'POST' }))
     expect(wrapper.text()).toContain('资料原文指出')
 
     await wrapper.get('.text-button').trigger('click')
     await flushPromises()
 
-    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/citations/CIT-ALPANIN-2024-P12-C001')
-    expect(wrapper.get('[data-testid="citation-context"]').text()).toContain('严重超敏反应')
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/citations/CIT-OPENFDA-ARTHROTEC-C001')
+    expect(wrapper.get('[data-testid="citation-context"]').text()).toContain('boxed warning')
   })
 
   it('uses a controlled response when the API has no matching evidence', async () => {
     mockFetch({
-      query: '阿尔法宁片能否用于罕见病？', strategy: 'keyword', status: 'insufficient_evidence',
+      query: '当前 5 条 OpenFDA 资料是否包含该问题？', strategy: 'keyword', status: 'insufficient_evidence',
       detail: '当前已收录资料未提供足以回答该问题的可回查原文。这不表示医学上不存在相关信息。',
       answer: null, claims: [], results: [],
     })
     const wrapper = mount(App)
-    await searchFor(wrapper, '阿尔法宁片能否用于罕见病？')
+    await searchFor(wrapper, '当前 5 条 OpenFDA 资料是否包含该问题？')
 
     expect(wrapper.text()).toContain('证据不足')
     expect(wrapper.text()).toContain('当前未检索到可回查的匹配原文。')
@@ -112,24 +112,24 @@ describe('App', () => {
   it('sends version and effective-date filters to the evidence API', async () => {
     const wrapper = mount(App)
     await wrapper.findAll('select')[0].setValue('drug_label')
-    await wrapper.findAll('select')[2].setValue('2023.06')
-    await wrapper.findAll('select')[3].setValue('2023-06-01')
-    await searchFor(wrapper, '阿尔法宁片皮疹不良反应')
+    await wrapper.findAll('select')[2].setValue('38-20250814')
+    await wrapper.findAll('select')[3].setValue('2025-08-14')
+    await searchFor(wrapper, 'ARTHROTEC adverse reactions')
 
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
       body: expect.stringContaining('"document_type":"drug_label"'),
     }))
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
-      body: expect.stringContaining('"version":"2023.06"'),
+      body: expect.stringContaining('"version":"38-20250814"'),
     }))
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
-      body: expect.stringContaining('"effective_date":"2023-06-01"'),
+      body: expect.stringContaining('"effective_date":"2025-08-14"'),
     }))
   })
 
   it('keeps vector and hybrid strategies out of the ordinary user interface', async () => {
     const wrapper = mount(App)
-    await searchFor(wrapper, '阿尔法宁片有哪些禁忌症？')
+    await searchFor(wrapper, 'ARTHROTEC boxed warning')
 
     expect(wrapper.find('select[name="retrieval-strategy"]').exists()).toBe(false)
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
@@ -139,12 +139,12 @@ describe('App', () => {
 
   it('renders the server-controlled response for individualized dosing requests', async () => {
     mockFetch({
-      query: '患者肾功能不全，阿尔法宁片剂量如何调整？', strategy: 'keyword', status: 'out_of_scope',
+      query: '患者肾功能不全，Amikacin 剂量如何调整？', strategy: 'keyword', status: 'out_of_scope',
       detail: '该问题需要个体化诊疗、处方、剂量调整或急症判断，不属于资料核对工具的回答范围。',
       answer: null, claims: [], results: [],
     })
     const wrapper = mount(App)
-    await searchFor(wrapper, '患者肾功能不全，阿尔法宁片剂量如何调整？')
+    await searchFor(wrapper, '患者肾功能不全，Amikacin 剂量如何调整？')
 
     expect(wrapper.text()).toContain('超出资料核对范围')
     expect(wrapper.text()).toContain('不属于资料核对工具的回答范围')
@@ -155,18 +155,36 @@ describe('App', () => {
   it('renders version comparison without a merged summary', async () => {
     mockFetch({
       ...searchPayload,
-      query: '阿尔法宁片皮疹不良反应的版本差异？',
+      query: 'ARTHROTEC 版本差异',
       status: 'conflicting_sources',
       detail: '检索到多个资料版本。以下按版本和生效日期并列展示，系统不合并为单一医学建议。',
       answer: null,
       claims: [],
     })
     const wrapper = mount(App)
-    await searchFor(wrapper, '阿尔法宁片皮疹不良反应的版本差异？')
+    await searchFor(wrapper, 'ARTHROTEC 版本差异')
 
     expect(wrapper.text()).toContain('资料版本并列')
     expect(wrapper.text()).toContain('不合并为单一医学建议')
     expect(wrapper.find('.answer-summary').exists()).toBe(false)
-    expect(wrapper.get('.evidence-group-label').text()).toContain('2024.03')
+    expect(wrapper.get('.evidence-group-label').text()).toContain('38-20250814')
+  })
+
+  it('keeps service failure separate from insufficient evidence', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      if (input.endsWith('/api/health')) {
+        return Promise.resolve(new Response(JSON.stringify({
+          status: 'ok', service: 'api', request_id: 'test-request', database: 'connected',
+        })))
+      }
+      if (input.endsWith('/api/answers')) return Promise.resolve(new Response('unavailable', { status: 503 }))
+      return Promise.reject(new Error(`Unexpected request: ${input}`))
+    }))
+    const wrapper = mount(App)
+    await searchFor(wrapper, 'ARTHROTEC boxed warning')
+
+    expect(wrapper.text()).toContain('服务不可用')
+    expect(wrapper.text()).toContain('不会把服务失败伪装成“证据不足”')
+    expect(wrapper.find('.status.insufficient_evidence').exists()).toBe(false)
   })
 })

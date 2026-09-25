@@ -1,6 +1,8 @@
 # Medical Evidence Retrieval Assistant
 
-MVP-0 runtime scaffold for a traceable medicine leaflet and clinical guideline evidence retrieval assistant. This stage provides the Vue client, FastAPI health endpoint, PostgreSQL with pgvector, and automated smoke checks. It does not yet import source documents or generate medical answers.
+Job-portfolio v1 is a traceable OpenFDA drug-label verification workbench for healthcare professionals. It demonstrates a bounded, non-clinical evidence-review workflow over five authorized OpenFDA records and 264 chunks: keyword retrieval, source citations, version/effective-date metadata, controlled insufficient-evidence responses, out-of-scope refusal, and explicit service-failure handling.
+
+This is not a clinical decision engine, medical advice service, or complete drug knowledge base. The current user-facing default is `keyword`. Vector and RRF remain internal evaluation strategies because the retrieval quality gate is `FAIL / HOLD`; they are not exposed as ordinary frontend controls. The demo does not expand beyond the five-record pilot, import the remaining OpenFDA archives, or claim clinical validation.
 
 ## Traceable Evidence Schema
 
@@ -14,7 +16,7 @@ SourceDocument -> DocumentVersion -> Section -> Chunk -> citation_id
 
 `index_versions`, `index_document_versions`, `chunk_embeddings`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` provide ingestion, index publication, evaluation, and query traceability. A vector index freezes its published document-version membership and stores each embedding with its input hash, provider request identifier, latency, and token usage. Published index versions and their snapshot records are database-immutable. Search only considers published document versions and records every request, including insufficient-evidence results, in `query_audits`.
 
-Deterministic, fictional Markdown source fixtures live in `apps/api/fixtures/alpanin/`. They deliberately include two historical versions so future import and retrieval tests can exercise version differences without using medical source material.
+Deterministic, fictional Markdown source fixtures remain in `apps/api/fixtures/alpanin/` for isolated regression tests. The portfolio demo itself uses the controlled OpenFDA pilot already present in the local database; the fictional fixtures are not presented as real medical evidence in the UI.
 
 ## Traceable Markdown Import
 
@@ -85,17 +87,17 @@ Configure `EMBEDDING_API_KEY` only in the local `.env` file or runtime environme
 
 The configured embedding model returns 4096-dimensional vectors. pgvector cannot create a standard HNSW index at that dimension, so semantic retrieval uses exact cosine ranking over the strictly filtered published snapshot and does not claim ANN performance. Each query audit records the selected snapshot, retrieval configuration, and embedding configuration. Snapshot members and embeddings cannot be appended after publication, and an embedding cannot refer to a chunk outside its frozen document-version membership.
 
-## MVP-0 Demo
+## Job-Portfolio Demo
 
-The client is a document verification workbench for healthcare professionals. It uses clearly labelled fictional material to demonstrate controlled result states:
+The client is a document verification workbench for healthcare professionals. It uses the five-record OpenFDA pilot to demonstrate controlled result states:
 
-- A published-evidence search with a stable citation, document version, effective date, section, page number, and expandable source context.
+- A published-evidence search for ARTHROTEC, bupropion, PACLITAXEL, Bleomycin, and Amikacin Sulfate with a stable citation, document version, effective date, section, and expandable source context.
 - An insufficient-evidence response that does not claim the information is medically absent.
 - A constrained, citation-bound source summary for in-scope questions.
 - An out-of-scope response for individualized dosing, prescribing, diagnosis, treatment, or urgent triage requests.
 - A version-comparison state that keeps source versions separate instead of synthesizing medical advice.
 
-The client uses the real answer, evidence, and citation APIs, rather than local mock evidence. It displays retrieved original material for verification and does not turn that material into an individualized recommendation.
+The client uses the real answer, evidence, and citation APIs, rather than local mock evidence. It displays retrieved OpenFDA source material for verification and does not turn that material into an individualized recommendation. OpenFDA's own unvalidated-data and responsible-use disclaimers remain part of the source review boundary.
 
 ## Run with Docker Compose
 

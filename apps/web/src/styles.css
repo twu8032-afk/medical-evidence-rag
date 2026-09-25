@@ -249,6 +249,14 @@ h2 {
   color: #8b2a4a;
 }
 
+.status.service-unavailable {
+  color: #9a4324;
+}
+
+.service-error .answer {
+  border-color: #9a4324;
+}
+
 .answer {
   border-left: 4px solid #087f74;
   margin-top: 20px;
