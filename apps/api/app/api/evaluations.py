@@ -100,6 +100,7 @@ async def create_evaluation_run(payload: EvaluationRunRequest, request: Request)
                     limit=payload.limit,
                     index_version_id=payload.index_version_id,
                     code_revision=_code_revision(),
+                    rrf_minimum_contributors=payload.rrf_minimum_contributors,
                 ),
                 _evaluation_embedding_provider(request.app.state.settings, payload.dataset_name)
                 if payload.strategy in {"vector", "rrf"}

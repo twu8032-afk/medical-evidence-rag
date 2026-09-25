@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.db.models import AnswerStatus, EvaluationCaseResult, EvaluationRun, QueryAudit, RetrievalStrategy
 from app.evaluation.catalog import load_fixture_dataset
-from app.evaluation.service import EvaluationRunCommand, _selector_key, run_evaluation
+from app.evaluation.service import EvaluationRunCommand, EvaluationRunError, _selector_key, run_evaluation
 from app.indexing.service import IndexBuildCommand, build_vector_index
 from app.ingestion.service import import_markdown_document
 from test_document_import_service import import_command
@@ -143,3 +143,44 @@ async def test_rrf_evaluation_uses_published_vector_snapshot_without_user_audits
         and result.returned_citation_ids == []
         for result in results
     )
+
+
+@pytest.mark.asyncio
+async def test_rrf_evaluation_can_run_single_contributor_experiment(database_engine: AsyncEngine):
+    first = await import_markdown_document(database_engine, import_command("2023.06.md", "2023.06", date(2023, 6, 1)))
+    second = await import_markdown_document(database_engine, import_command("2024.03.md", "2024.03", date(2024, 3, 1)))
+    provider = FakeEmbeddingProvider()
+    index = await build_vector_index(
+        database_engine,
+        IndexBuildCommand("evaluation-rrf-single-contributor", (first.document_version_id, second.document_version_id)),
+        provider,
+        2,
+        "evaluation-rrf-single-contributor-index",
+    )
+
+    run = await run_evaluation(
+        database_engine,
+        EvaluationRunCommand(
+            load_fixture_dataset("demo-baseline", "v1"),
+            "rrf",
+            index_version_id=index.index_version_id,
+            rrf_minimum_contributors=1,
+        ),
+        provider,
+    )
+
+    assert run.status == "succeeded"
+    assert run.retrieval_config["minimum_contributors"] == 1
+
+
+@pytest.mark.asyncio
+async def test_non_rrf_evaluation_rejects_experiment_parameter(database_engine: AsyncEngine):
+    with pytest.raises(EvaluationRunError, match="only applies to RRF"):
+        await run_evaluation(
+            database_engine,
+            EvaluationRunCommand(
+                load_fixture_dataset("demo-baseline", "v1"),
+                RetrievalStrategy.KEYWORD,
+                rrf_minimum_contributors=1,
+            ),
+        )

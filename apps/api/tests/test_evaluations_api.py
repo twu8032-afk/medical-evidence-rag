@@ -77,3 +77,11 @@ def test_openfda_evaluation_provider_uses_authorized_retry_limit(monkeypatch):
     _evaluation_embedding_provider(Settings(embedding_api_key="test-key"), "openfda-controlled-pilot")
 
     assert captured["max_retries"] == 2
+
+
+def test_evaluation_request_accepts_single_contributor_rrf_experiment():
+    from app.schemas.evaluations import EvaluationRunRequest
+
+    payload = EvaluationRunRequest(strategy="rrf", rrf_minimum_contributors=1)
+
+    assert payload.rrf_minimum_contributors == 1

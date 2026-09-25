@@ -13,6 +13,7 @@ class EvaluationRunRequest(BaseModel):
     strategy: Literal["keyword", "vector", "rrf"] = "keyword"
     limit: int = Field(default=10, ge=1, le=20)
     index_version_id: UUID | None = None
+    rrf_minimum_contributors: int = Field(default=2, ge=1, le=2)
 
 
 class EvaluationRunResponse(BaseModel):

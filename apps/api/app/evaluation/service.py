@@ -47,6 +47,7 @@ class EvaluationRunCommand:
     limit: int = 10
     index_version_id: UUID | None = None
     code_revision: str | None = None
+    rrf_minimum_contributors: int = 2
 
 
 def _dataset_governance(dataset: EvaluationDataset) -> dict[str, object]:
@@ -163,6 +164,10 @@ async def run_evaluation(
         raise EvaluationRunError("Evaluation strategy must be keyword, vector, or rrf.")
     if command.limit < 1 or command.limit > 20:
         raise EvaluationRunError("Evaluation limit must be between 1 and 20.")
+    if command.rrf_minimum_contributors < 1:
+        raise EvaluationRunError("RRF minimum contributors must be positive.")
+    if command.strategy != "rrf" and command.rrf_minimum_contributors != 2:
+        raise EvaluationRunError("RRF minimum contributors only applies to RRF evaluation.")
     mapping = await _citation_mapping(engine, command.dataset)
     case_evidence = {case.question: _case_evidence(case, mapping) for case in command.dataset.cases}
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -176,7 +181,11 @@ async def run_evaluation(
             "limit": command.limit,
             "record_user_audits": False,
             **(
-                {"strategy": "rrf-keyword-vector-v1", "rrf_k": 60, "minimum_contributors": 2}
+                {
+                    "strategy": "rrf-keyword-vector-v1",
+                    "rrf_k": 60,
+                    "minimum_contributors": command.rrf_minimum_contributors,
+                }
                 if command.strategy == "rrf"
                 else {"strategy": "keyword-structured-field-pruning-v2"}
                 if command.strategy == RetrievalStrategy.KEYWORD
@@ -274,12 +283,12 @@ async def run_evaluation(
                         "vector": vector.retrieval_config.get("diagnostics", {}),
                         "rrf": reciprocal_rank_fusion_diagnostics(
                             {"keyword": keyword.results, "vector": vector.results},
-                            minimum_contributors=2,
+                            minimum_contributors=command.rrf_minimum_contributors,
                         ),
                     }
                     fused = reciprocal_rank_fusion(
                         {"keyword": keyword.results, "vector": vector.results},
-                        minimum_contributors=2,
+                        minimum_contributors=command.rrf_minimum_contributors,
                     )[: command.limit]
                     fused_results = [item.result for item in fused]
                     returned_citation_ids = [result.citation_id for result in fused_results]

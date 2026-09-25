@@ -8,6 +8,12 @@ ROOT_CAUSE_REPORT = (
     / "evaluation-pilots"
     / "openfda-controlled-retrieval-root-cause-v1.md"
 )
+STEP7_REPORT = (
+    Path(__file__).resolve().parents[3]
+    / "docs"
+    / "evaluation-pilots"
+    / "openfda-controlled-retrieval-step7-rrf-v1.md"
+)
 
 
 def test_openfda_retrieval_diagnostic_is_a_bounded_auditable_report():
@@ -54,3 +60,14 @@ def test_openfda_root_cause_classification_preserves_uncertainty_and_gate():
     assert "FAIL / HOLD" in report
     assert "Do not lower the threshold" in report
     assert "No threshold, ranking, fallback, authorization, source registry, embedding, or index change made." in report
+
+
+def test_openfda_step7_report_records_bounded_experiment_and_no_promotion():
+    report = STEP7_REPORT.read_text(encoding="utf-8")
+
+    assert "afbebd26-37c3-4950-a181-77e79bf68c5b" in report
+    assert "minimum_contributors=1" in report
+    assert "same 264 indexed chunks" in report
+    assert "Production/default promotion: rejected for now." in report
+    assert "FAIL / HOLD" in report
+    assert "not a silent Vector-to-Keyword fallback" in report
