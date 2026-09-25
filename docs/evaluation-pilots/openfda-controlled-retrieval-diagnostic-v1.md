@@ -91,7 +91,7 @@ That instrumentation must be tested first. Only after it identifies a single cau
 - [x] Step 2: read the persisted Vector/RRF run results.
 - [x] Step 3: mapped case IDs to questions, categories, expected citations, and filters.
 - [x] Step 4: generated this case-level diagnostic report.
-- [ ] Step 5: instrument the missing per-case retrieval diagnostics.
-- [ ] Step 6: classify the root cause from those diagnostics.
+- [x] Step 5: instrument the missing per-case retrieval diagnostics. See commit `155a430`.
+- [x] Step 6: classify the root cause from the bounded persisted evidence. See `openfda-controlled-retrieval-root-cause-v1.md`.
 - [ ] Step 7: make one bounded, zero- or low-cost optimization and re-evaluate.
 - [ ] Step 8: re-run the Retrieval Quality Gate.

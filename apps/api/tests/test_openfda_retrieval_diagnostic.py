@@ -2,6 +2,12 @@ from pathlib import Path
 
 
 REPORT = Path(__file__).resolve().parents[3] / "docs" / "evaluation-pilots" / "openfda-controlled-retrieval-diagnostic-v1.md"
+ROOT_CAUSE_REPORT = (
+    Path(__file__).resolve().parents[3]
+    / "docs"
+    / "evaluation-pilots"
+    / "openfda-controlled-retrieval-root-cause-v1.md"
+)
 
 
 def test_openfda_retrieval_diagnostic_is_a_bounded_auditable_report():
@@ -35,3 +41,16 @@ def test_openfda_retrieval_diagnostic_records_expected_citations():
 
     for citation_id in expected_citations:
         assert citation_id in report
+
+
+def test_openfda_root_cause_classification_preserves_uncertainty_and_gate():
+    report = ROOT_CAUSE_REPORT.read_text(encoding="utf-8")
+
+    assert "155a430" in report
+    assert "264 existing chunks" in report
+    assert "**Ruled out for this run**" in report
+    assert "**Unconfirmed**" in report
+    assert "**Status: unresolved; evidence insufficient to select one dominant root cause.**" in report
+    assert "FAIL / HOLD" in report
+    assert "Do not lower the threshold" in report
+    assert "No threshold, ranking, fallback, authorization, source registry, embedding, or index change made." in report
