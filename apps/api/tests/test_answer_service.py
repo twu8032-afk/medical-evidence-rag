@@ -1,6 +1,7 @@
 import pytest
 
 from app.answering.service import (
+    _deduplicate_citations,
     _filter_to_explicit_document,
     _translate_relevant_excerpt,
     classify_scope,
@@ -99,6 +100,32 @@ def test_explicit_drug_query_excludes_other_labels_from_answer_evidence():
     )
 
     assert [item.document_title for item in selected] == ["ARTHROTEC"]
+
+
+def test_citation_deduplication_preserves_the_first_ranked_evidence_item():
+    def result(citation_id: str, score: float) -> EvidenceSearchResult:
+        return EvidenceSearchResult(
+            citation_id=citation_id,
+            score=score,
+            matched_terms=["arthrotec"],
+            document_title="ARTHROTEC",
+            organization="U.S. Food and Drug Administration (OpenFDA)",
+            document_type="drug_label",
+            version="38-20250814",
+            effective_date=date(2025, 8, 14),
+            section_path=["Indications and usage"],
+            page_start=None,
+            page_end=None,
+            excerpt="ARTHROTEC label text.",
+            source_url="https://api.fda.gov/drug/label.json",
+            index_version_id=uuid4(),
+        )
+
+    first = result("CIT-C004", 9.0)
+    deduplicated = _deduplicate_citations([first, result("CIT-C004", 8.0), result("CIT-C005", 7.0)])
+
+    assert [item.citation_id for item in deduplicated] == ["CIT-C004", "CIT-C005"]
+    assert deduplicated[0] is first
 
 
 def test_unmapped_section_returns_a_chinese_structured_conclusion_without_english_excerpt():

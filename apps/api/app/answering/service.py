@@ -146,6 +146,18 @@ def _filter_to_explicit_document(query: str, results: list[EvidenceSearchResult]
     return matched or results
 
 
+def _deduplicate_citations(results: list[EvidenceSearchResult]) -> list[EvidenceSearchResult]:
+    """Keep the first-ranked occurrence of each citation in one answer response."""
+    seen_citation_ids: set[str] = set()
+    unique_results: list[EvidenceSearchResult] = []
+    for result in results:
+        if result.citation_id in seen_citation_ids:
+            continue
+        seen_citation_ids.add(result.citation_id)
+        unique_results.append(result)
+    return unique_results
+
+
 def _select_answer_results(query: str, results: list[EvidenceSearchResult]) -> list[EvidenceSearchResult]:
     """Limit the answer payload to evidence that directly matches the question intent."""
     normalized_query = query.casefold().replace(" ", "")
@@ -273,14 +285,15 @@ async def answer_evidence(
         "answering": {"strategy": "evidence-bound-composer-v1", "selected_citation_ids": []},
         "safety": {"passed": True, "matched_rule": None},
     }
+    retrieved_results = _deduplicate_citations(retrieval.results)
 
-    if not retrieval.results:
+    if not retrieved_results:
         status = AnswerStatus.INSUFFICIENT_EVIDENCE
         detail = "当前已收录资料未提供足以回答该问题的可回查原文。这不表示医学上不存在相关信息。"
         answer = None
         claims: list[AnswerClaim] = []
         retrieval_config["citation_validation"] = {"passed": True, "reason": "No claims were generated."}
-    elif _has_version_comparison_request(query) and _has_multiple_versions(retrieval.results):
+    elif _has_version_comparison_request(query) and _has_multiple_versions(retrieved_results):
         status = AnswerStatus.CONFLICTING_SOURCES
         detail = "检索到多个资料版本。以下按版本和生效日期并列展示，系统不合并为单一医学建议。"
         answer = None
@@ -290,7 +303,7 @@ async def answer_evidence(
             "reason": "Version comparison is displayed without claims.",
         }
     else:
-        answer_results = _select_answer_results(query, retrieval.results)
+        answer_results = _select_answer_results(query, retrieved_results)
         answer, claims = _compose_evidence_bound_answer(answer_results)
         retrieval_config["answering"] = {
             "strategy": "evidence-bound-composer-v1",
@@ -333,10 +346,10 @@ async def answer_evidence(
         index_version_ids=retrieval.index_version_ids,
         strategy=retrieval.strategy,
         results=[result.model_copy(update={"excerpt": _section_label(result.section_path)}) for result in (
-            _select_answer_results(query, retrieval.results)
-            if retrieval.results and not (
-                _has_version_comparison_request(query) and _has_multiple_versions(retrieval.results)
+            _select_answer_results(query, retrieved_results)
+            if retrieved_results and not (
+                _has_version_comparison_request(query) and _has_multiple_versions(retrieved_results)
             )
-            else retrieval.results
+            else retrieved_results
         )],
     )
