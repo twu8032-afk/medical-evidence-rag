@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 from time import perf_counter
 from uuid import UUID
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.core.config import get_settings
@@ -80,17 +80,36 @@ def _filter_config(filters: EvidenceFilters) -> dict[str, object]:
 
 
 def _candidate_statement(filters: EvidenceFilters):
+    successful_ingestion_rows = (
+        select(
+            IngestionJob.document_version_id.label("document_version_id"),
+            IngestionJob.index_version_id.label("index_version_id"),
+            func.row_number()
+            .over(
+                partition_by=IngestionJob.document_version_id,
+                order_by=(IngestionJob.finished_at.desc().nullslast(), IngestionJob.id.desc()),
+            )
+            .label("rank"),
+        )
+        .where(IngestionJob.status == IngestionStatus.SUCCEEDED)
+        .subquery()
+    )
+    latest_successful_ingestions = (
+        select(
+            successful_ingestion_rows.c.document_version_id,
+            successful_ingestion_rows.c.index_version_id,
+        )
+        .where(successful_ingestion_rows.c.rank == 1)
+        .subquery()
+    )
     statement = (
-        select(Chunk, Section, DocumentVersion, SourceDocument, IngestionJob.index_version_id)
+        select(Chunk, Section, DocumentVersion, SourceDocument, latest_successful_ingestions.c.index_version_id)
         .join(Section, Chunk.section_id == Section.id)
         .join(DocumentVersion, Chunk.document_version_id == DocumentVersion.id)
         .join(SourceDocument, DocumentVersion.source_document_id == SourceDocument.id)
         .outerjoin(
-            IngestionJob,
-            and_(
-                IngestionJob.document_version_id == DocumentVersion.id,
-                IngestionJob.status == IngestionStatus.SUCCEEDED,
-            ),
+            latest_successful_ingestions,
+            latest_successful_ingestions.c.document_version_id == DocumentVersion.id,
         )
         .where(DocumentVersion.status == DocumentVersionStatus.PUBLISHED)
         .order_by(DocumentVersion.effective_date.desc(), Chunk.ordinal)

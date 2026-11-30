@@ -1,11 +1,22 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.database import SqlAlchemyDatabase
-from app.db.models import AnswerStatus, DocumentVersion, DocumentVersionStatus, QueryAudit
+from app.db.models import (
+    AnswerStatus,
+    DocumentVersion,
+    DocumentVersionStatus,
+    IndexStatus,
+    IndexVersion,
+    IngestionJob,
+    IngestionStatus,
+    QueryAudit,
+)
 from app.main import create_app
 
 
@@ -47,6 +58,62 @@ def test_search_returns_published_evidence_and_version_filters(database_engine, 
     assert payload["results"][0]["page_start"] == 18
     assert "皮疹" in payload["results"][0]["matched_terms"]
     assert len(payload["index_version_ids"]) == 1
+
+
+def test_search_uses_latest_successful_ingestion_without_duplicate_candidates(database_engine, test_database_url):
+    async def add_newer_successful_ingestion() -> UUID:
+        engine = create_async_engine(test_database_url)
+        try:
+            session_factory = async_sessionmaker(engine)
+            async with session_factory.begin() as session:
+                document_version = await session.scalar(
+                    select(DocumentVersion).where(DocumentVersion.version_label == "2023.06")
+                )
+                assert document_version is not None
+                latest_index = IndexVersion(
+                    label="search-deduplication-test-index",
+                    status=IndexStatus.PUBLISHED,
+                    chunking_config={},
+                    embedding_config={},
+                    document_count=1,
+                    chunk_count=1,
+                    embedded_chunk_count=1,
+                )
+                session.add(latest_index)
+                await session.flush()
+                latest_index_id = latest_index.id
+                completed_at = datetime.now(timezone.utc) + timedelta(minutes=1)
+                session.add(
+                    IngestionJob(
+                        document_version_id=document_version.id,
+                        index_version_id=latest_index_id,
+                        status=IngestionStatus.SUCCEEDED,
+                        input_manifest={},
+                        started_at=completed_at - timedelta(seconds=1),
+                        finished_at=completed_at,
+                    )
+                )
+            return latest_index_id
+        finally:
+            await engine.dispose()
+
+    with TestClient(create_app(database=SqlAlchemyDatabase(test_database_url))) as client:
+        import_documents(client)
+
+    latest_index_id = asyncio.run(add_newer_successful_ingestion())
+
+    with TestClient(create_app(database=SqlAlchemyDatabase(test_database_url))) as client:
+        response = client.get(
+            "/api/evidence/search",
+            params={"query": "阿尔法宁片皮疹不良反应", "version": "2023.06", "limit": 5},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total_candidates"] == 1
+    assert len(payload["results"]) == 1
+    assert len({result["citation_id"] for result in payload["results"]}) == 1
+    assert payload["index_version_ids"] == [str(latest_index_id)]
 
 
 def test_search_excludes_unpublished_versions_and_audits_empty_results(database_engine, test_database_url):
