@@ -202,3 +202,30 @@ def test_answer_section_selection_does_not_fall_back_to_unrelated_sections():
     selected = _select_answer_results("PACLITAXEL dosage", [result])
 
     assert selected == []
+
+
+def test_answer_section_selection_supports_extended_warning_and_precautions_intent():
+    def result(citation_id: str, section_path: list[str]) -> EvidenceSearchResult:
+        return EvidenceSearchResult(
+            citation_id=citation_id,
+            score=10,
+            matched_terms=["arthrotec"],
+            document_title="ARTHROTEC",
+            organization="U.S. Food and Drug Administration (OpenFDA)",
+            document_type="drug_label",
+            version="38-20250814",
+            effective_date=date(2025, 8, 14),
+            section_path=section_path,
+            page_start=None,
+            page_end=None,
+            excerpt="ARTHROTEC label text.",
+            source_url="https://api.fda.gov/drug/label.json",
+            index_version_id=uuid4(),
+        )
+
+    selected = _select_answer_results(
+        "ARTHROTEC 需要注意什么",
+        [result("CIT-BOXED", ["Boxed warning"]), result("CIT-PRECAUTIONS", ["Warnings and precautions"])],
+    )
+
+    assert [item.citation_id for item in selected] == ["CIT-PRECAUTIONS"]

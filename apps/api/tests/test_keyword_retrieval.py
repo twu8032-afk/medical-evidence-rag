@@ -36,9 +36,9 @@ def test_keyword_retrieval_prioritizes_direct_breastfeeding_evidence():
     results = KeywordRetriever().search("华法林哺乳期要注意什么？", chunks)
 
     assert [result.chunk.chunk_id for result in results] == ["b", "d"]
-    assert results[0].matched_terms == ("哺乳期",)
+    assert "哺乳期" in results[0].matched_terms
     assert results[0].score > results[1].score
-    assert results[1].matched_terms == ("注意",)
+    assert "注意" in results[1].matched_terms
 
 
 def test_keyword_retrieval_returns_no_results_when_no_term_matches():
@@ -181,6 +181,53 @@ def test_section_intent_normalization_detects_multiple_requested_label_sections(
     intents = detect_section_intents("PACLITAXEL 禁忌症和不良反应")
 
     assert [intent.name for intent in intents] == ["contraindications", "adverse_reactions"]
+
+
+@pytest.mark.parametrize(
+    ("query", "intent_name"),
+    (
+        ("ARTHROTEC 需要注意什么", "warnings_and_precautions"),
+        ("ARTHROTEC 适应症", "indications_and_usage"),
+        ("ARTHROTEC 孕期", "pregnancy"),
+        ("ARTHROTEC 哺乳期", "nursing"),
+        ("ARTHROTEC 儿童用药", "pediatric_use"),
+        ("ARTHROTEC 老年人用药", "geriatric_use"),
+        ("ARTHROTEC 药理作用", "clinical_pharmacology"),
+        ("ARTHROTEC 过量用药", "overdosage"),
+        ("ARTHROTEC 储存", "storage_and_handling"),
+        ("ARTHROTEC 包装规格", "how_supplied"),
+        ("ARTHROTEC 患者用药指导", "patient_counseling_information"),
+    ),
+)
+def test_extended_openfda_label_intents_are_detected(query: str, intent_name: str):
+    intents = detect_section_intents(query)
+
+    assert [intent.name for intent in intents] == [intent_name]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_chunk_id"),
+    (
+        ("ARTHROTEC 需要注意什么", "arthrotec-precautions"),
+        ("ARTHROTEC 适应症", "arthrotec-indications"),
+        ("ARTHROTEC 哺乳期", "arthrotec-nursing"),
+        ("ARTHROTEC 药理作用", "arthrotec-pharmacology"),
+        ("ARTHROTEC 储存", "arthrotec-storage"),
+    ),
+)
+def test_extended_openfda_intents_hard_filter_to_their_sections(query: str, expected_chunk_id: str):
+    chunks = [
+        EvidenceChunk("arthrotec-precautions", "ARTHROTEC precautions", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Warnings and precautions",)),
+        EvidenceChunk("arthrotec-indications", "ARTHROTEC indications", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Indications and usage",)),
+        EvidenceChunk("arthrotec-nursing", "ARTHROTEC nursing", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Nursing mothers",)),
+        EvidenceChunk("arthrotec-pharmacology", "ARTHROTEC pharmacology", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Clinical pharmacology",)),
+        EvidenceChunk("arthrotec-storage", "ARTHROTEC storage", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Storage and handling",)),
+        EvidenceChunk("arthrotec-warning", "ARTHROTEC precautions precautions precautions", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+    ]
+
+    results = KeywordRetriever().search(query, chunks)
+
+    assert [result.chunk.chunk_id for result in results] == [expected_chunk_id]
 
 
 def test_openfda_warning_and_boxed_warning_resolve_to_the_same_section():

@@ -50,6 +50,88 @@ SECTION_INTENTS = (
         query_aliases=("drug interactions", "药物相互作用", "相互作用"),
         section_aliases=("drug interactions", "药物相互作用", "相互作用"),
     ),
+    SectionIntent(
+        name="warnings_and_precautions",
+        query_aliases=(
+            "warnings and precautions",
+            "precautions",
+            "警告与注意事项",
+            "注意事项",
+            "需要注意什么",
+            "注意什么",
+        ),
+        section_aliases=("warnings and precautions", "警告与注意事项", "注意事项"),
+    ),
+    SectionIntent(
+        name="indications_and_usage",
+        query_aliases=(
+            "indications and usage",
+            "indications",
+            "适应症与用途",
+            "适应症",
+            "适应证",
+            "适用症",
+            "用途",
+        ),
+        section_aliases=("indications and usage", "适应症与用途", "适应症", "适应证"),
+    ),
+    SectionIntent(
+        name="pregnancy",
+        query_aliases=("pregnancy", "妊娠", "孕期", "怀孕", "孕妇用药"),
+        section_aliases=("pregnancy", "妊娠", "孕妇用药"),
+    ),
+    SectionIntent(
+        name="nursing",
+        query_aliases=("nursing", "breastfeeding", "哺乳", "母乳", "哺乳期"),
+        section_aliases=("nursing mothers", "nursing", "breastfeeding", "哺乳", "母乳"),
+    ),
+    SectionIntent(
+        name="pediatric_use",
+        query_aliases=("pediatric use", "pediatric", "儿童用药", "儿科用药", "儿童", "儿科"),
+        section_aliases=("pediatric use", "pediatric", "儿童用药", "儿科用药"),
+    ),
+    SectionIntent(
+        name="geriatric_use",
+        query_aliases=("geriatric use", "geriatric", "老年人用药", "老年用药", "老年人"),
+        section_aliases=("geriatric use", "geriatric", "老年人用药", "老年用药"),
+    ),
+    SectionIntent(
+        name="clinical_pharmacology",
+        query_aliases=("clinical pharmacology", "pharmacology", "临床药理", "药理作用", "药理"),
+        section_aliases=("clinical pharmacology", "临床药理", "药理作用"),
+    ),
+    SectionIntent(
+        name="overdosage",
+        query_aliases=("overdosage", "overdose", "过量用药", "药物过量", "过量"),
+        section_aliases=("overdosage", "overdose", "过量用药", "药物过量"),
+    ),
+    SectionIntent(
+        name="storage_and_handling",
+        query_aliases=("storage and handling", "storage", "储存与处理", "储存", "贮藏", "保存"),
+        section_aliases=("storage and handling", "储存与处理", "储存", "贮藏", "保存"),
+    ),
+    SectionIntent(
+        name="how_supplied",
+        query_aliases=("how supplied", "供应规格", "包装规格", "包装", "供应"),
+        section_aliases=("how supplied", "供应规格", "包装规格", "包装"),
+    ),
+    SectionIntent(
+        name="patient_counseling_information",
+        query_aliases=(
+            "patient counseling information",
+            "patient counseling",
+            "患者用药指导",
+            "患者咨询",
+            "用药指导",
+        ),
+        section_aliases=(
+            "patient counseling information",
+            "patient counseling",
+            "患者用药指导",
+            "患者咨询",
+            "用药指导",
+        ),
+    ),
 )
 
 
