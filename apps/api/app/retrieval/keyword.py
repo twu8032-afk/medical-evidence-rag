@@ -5,6 +5,7 @@ import re
 from typing import Iterable
 
 from app.ingestion.markdown import EvidenceChunk
+from app.retrieval.intents import detect_section_intents, intent_matches_section
 
 
 CHINESE_TEXT = re.compile(r"[\u4e00-\u9fff]+")
@@ -19,17 +20,6 @@ STRUCTURED_FIELD_ALIASES = {
     "主要结局": ("primary outcomes",),
     "研究标题": ("study record",),
     "总体状态": ("study record",),
-    "黑框警告": ("boxed warning",),
-    "boxed warning": ("boxed warning",),
-    "warning": ("boxed warning",),
-    "用法用量": ("dosage and administration",),
-    "dosage and administration": ("dosage and administration",),
-    "禁忌": ("contraindications",),
-    "contraindications": ("contraindications",),
-    "不良反应": ("adverse reactions",),
-    "adverse reactions": ("adverse reactions",),
-    "相互作用": ("drug interactions",),
-    "drug interactions": ("drug interactions",),
 }
 
 
@@ -110,13 +100,20 @@ class KeywordRetriever:
     @staticmethod
     def _structured_sections(question: str, chunks: list[EvidenceChunk]) -> frozenset[str]:
         searchable_sections = " ".join(" ".join(chunk.section_path) for chunk in chunks).casefold()
-        return frozenset(
+        sections = {
             alias.casefold()
             for phrase, aliases in STRUCTURED_FIELD_ALIASES.items()
-            if phrase in question
+            if phrase.casefold() in question.casefold()
             for alias in aliases
             if alias.casefold() in searchable_sections
+        }
+        sections.update(
+            alias.casefold()
+            for intent in detect_section_intents(question)
+            for alias in intent.section_aliases
+            if any(intent_matches_section(intent, chunk.section_path) for chunk in chunks)
         )
+        return frozenset(sections)
 
     @staticmethod
     def _query_terms(question: str, chunks: list[EvidenceChunk]) -> tuple[QueryTerm, ...]:

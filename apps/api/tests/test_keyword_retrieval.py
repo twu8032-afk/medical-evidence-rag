@@ -1,6 +1,9 @@
 from datetime import date
 
+import pytest
+
 from app.ingestion.markdown import EvidenceChunk
+from app.retrieval.intents import detect_section_intents
 from app.retrieval.keyword import KeywordRetriever
 
 
@@ -128,6 +131,34 @@ def test_openfda_chinese_section_alias_matches_same_drug_section():
     results = KeywordRetriever().search("ARTHROTEC 用法用量", chunks)
 
     assert [result.chunk.chunk_id for result in results] == ["arthrotec-dose"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    (
+        "PACLITAXEL 用法",
+        "PACLITAXEL 用量",
+        "PACLITAXEL 剂量",
+        "PACLITAXEL dosage",
+        "PACLITAXEL administration",
+        "PACLITAXEL dosage and administration",
+    ),
+)
+def test_openfda_dosage_synonyms_exclude_boxed_warning(query: str):
+    chunks = [
+        EvidenceChunk("paclitaxel-dose", "PACLITAXEL dosage content", "paclitaxel", "PACLITAXEL", "v1", date(2025, 8, 14), "https://example.test", 0, ("Dosage and administration",)),
+        EvidenceChunk("paclitaxel-warning", "PACLITAXEL warning content", "paclitaxel", "PACLITAXEL", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+    ]
+
+    results = KeywordRetriever().search(query, chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["paclitaxel-dose"]
+
+
+def test_section_intent_normalization_detects_multiple_requested_label_sections():
+    intents = detect_section_intents("PACLITAXEL 禁忌症和不良反应")
+
+    assert [intent.name for intent in intents] == ["contraindications", "adverse_reactions"]
 
 
 def test_openfda_warning_and_boxed_warning_resolve_to_the_same_section():

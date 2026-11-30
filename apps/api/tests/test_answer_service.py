@@ -3,6 +3,7 @@ import pytest
 from app.answering.service import (
     _deduplicate_citations,
     _filter_to_explicit_document,
+    _select_answer_results,
     _translate_relevant_excerpt,
     classify_scope,
     validate_claim_citations,
@@ -150,3 +151,31 @@ def test_unmapped_section_returns_a_chinese_structured_conclusion_without_englis
 
     assert "用法用量" in summary
     assert "take the tablet" not in summary
+
+
+@pytest.mark.parametrize("query", ("PACLITAXEL 用法", "PACLITAXEL 用量", "PACLITAXEL dosage"))
+def test_answer_section_selection_uses_shared_dosage_intent(query: str):
+    def result(citation_id: str, section_path: list[str]) -> EvidenceSearchResult:
+        return EvidenceSearchResult(
+            citation_id=citation_id,
+            score=10,
+            matched_terms=["paclitaxel"],
+            document_title="PACLITAXEL",
+            organization="U.S. Food and Drug Administration (OpenFDA)",
+            document_type="drug_label",
+            version="1-20250101",
+            effective_date=date(2025, 1, 1),
+            section_path=section_path,
+            page_start=None,
+            page_end=None,
+            excerpt="PACLITAXEL label text.",
+            source_url="https://api.fda.gov/drug/label.json",
+            index_version_id=uuid4(),
+        )
+
+    selected = _select_answer_results(
+        query,
+        [result("CIT-WARNING", ["Boxed warning"]), result("CIT-DOSE", ["Dosage and administration"])],
+    )
+
+    assert [item.citation_id for item in selected] == ["CIT-DOSE"]

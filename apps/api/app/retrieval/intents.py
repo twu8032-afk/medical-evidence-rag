@@ -1,0 +1,76 @@
+"""Shared drug-label section intent detection for evidence retrieval and answers."""
+
+from dataclasses import dataclass
+import re
+
+
+_NORMALIZE_INTENT_TEXT = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
+
+
+@dataclass(frozen=True)
+class SectionIntent:
+    """A user-facing label topic and the corresponding canonical section names."""
+
+    name: str
+    query_aliases: tuple[str, ...]
+    section_aliases: tuple[str, ...]
+
+
+SECTION_INTENTS = (
+    SectionIntent(
+        name="boxed_warning",
+        query_aliases=("boxed warning", "black box warning", "warning", "黑框警告"),
+        section_aliases=("boxed warning",),
+    ),
+    SectionIntent(
+        name="dosage_and_administration",
+        query_aliases=(
+            "dosage and administration",
+            "dosage",
+            "administration",
+            "用法用量",
+            "用法",
+            "用量",
+            "剂量",
+        ),
+        section_aliases=("dosage and administration",),
+    ),
+    SectionIntent(
+        name="contraindications",
+        query_aliases=("contraindications", "禁忌症", "禁忌"),
+        section_aliases=("contraindications",),
+    ),
+    SectionIntent(
+        name="adverse_reactions",
+        query_aliases=("adverse reactions", "不良反应"),
+        section_aliases=("adverse reactions",),
+    ),
+    SectionIntent(
+        name="drug_interactions",
+        query_aliases=("drug interactions", "药物相互作用", "相互作用"),
+        section_aliases=("drug interactions",),
+    ),
+)
+
+
+def normalize_intent_text(value: str) -> str:
+    """Normalize user text and section labels solely for intent matching."""
+    return _NORMALIZE_INTENT_TEXT.sub("", value.casefold())
+
+
+def detect_section_intents(query: str) -> tuple[SectionIntent, ...]:
+    """Return every known label-section intent explicitly named by the query."""
+    normalized_query = normalize_intent_text(query)
+    return tuple(
+        intent
+        for intent in SECTION_INTENTS
+        if any(normalize_intent_text(alias) in normalized_query for alias in intent.query_aliases)
+    )
+
+
+def intent_matches_section(intent: SectionIntent, section_path: tuple[str, ...] | list[str]) -> bool:
+    """Whether a canonical label section path satisfies an explicit intent."""
+    normalized_section = normalize_intent_text(" ".join(section_path))
+    return any(
+        normalize_intent_text(alias) in normalized_section for alias in intent.section_aliases
+    )

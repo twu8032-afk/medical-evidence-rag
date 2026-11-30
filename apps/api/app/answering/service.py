@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.db.models import AnswerStatus, QueryAudit, RetrievalStrategy
 from app.indexing.embedding import EmbeddingProvider
+from app.retrieval.intents import detect_section_intents, intent_matches_section
 from app.retrieval.service import EvidenceFilters, _filter_config, search_evidence
 from app.schemas.answers import AnswerClaim, EvidenceAnswerResponse
 from app.schemas.evidence import EvidenceSearchResult
@@ -160,29 +161,16 @@ def _deduplicate_citations(results: list[EvidenceSearchResult]) -> list[Evidence
 
 def _select_answer_results(query: str, results: list[EvidenceSearchResult]) -> list[EvidenceSearchResult]:
     """Limit the answer payload to evidence that directly matches the question intent."""
-    normalized_query = query.casefold().replace(" ", "")
-    section_terms = {
-        "boxedwarning": ("boxed warning", "black box warning", "blackboxedwarning"),
-        "黑框警告": ("boxed warning",),
-        "dosageandadministration": ("dosage and administration", "用法用量"),
-        "用法用量": ("dosage and administration",),
-        "contraindications": ("contraindications", "禁忌"),
-        "禁忌": ("contraindications",),
-        "adversereactions": ("adverse reactions", "不良反应"),
-        "不良反应": ("adverse reactions",),
-        "druginteractions": ("drug interactions", "相互作用"),
-        "相互作用": ("drug interactions",),
-    }
     scoped_results = _filter_to_explicit_document(query, results)
-    for phrase, aliases in section_terms.items():
-        if phrase in normalized_query:
-            targeted = [
-                result
-                for result in scoped_results
-                if any(alias in " ".join(result.section_path).casefold() for alias in aliases)
-            ]
-            if targeted:
-                return targeted[:3]
+    intents = detect_section_intents(query)
+    if intents:
+        targeted = [
+            result
+            for result in scoped_results
+            if any(intent_matches_section(intent, result.section_path) for intent in intents)
+        ]
+        if targeted:
+            return targeted[:3]
     return scoped_results[:3]
 
 
