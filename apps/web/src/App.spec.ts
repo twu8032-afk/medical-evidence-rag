@@ -17,9 +17,9 @@ const searchPayload: {
   strategy: 'keyword',
   status: 'answered',
   detail: '以下摘要仅整理本次检索到的已发布资料原文，供资料核对，不构成个体化医疗建议。',
-  answer: '- 资料原文指出：ARTHROTEC 的 boxed warning 原文。 [CIT-OPENFDA-ARTHROTEC-C001]',
+  answer: '- 标签黑框警告指出：ARTHROTEC 的 boxed warning 原文。 [CIT-OPENFDA-ARTHROTEC-C001]',
   claims: [{
-    text: '资料原文指出：ARTHROTEC 的 boxed warning 原文。',
+    text: '标签黑框警告指出：ARTHROTEC 的 boxed warning 原文。',
     citation_ids: ['CIT-OPENFDA-ARTHROTEC-C001'],
   }],
   results: [{
@@ -86,7 +86,8 @@ describe('App', () => {
     expect(wrapper.text()).toContain('38-20250814')
     expect(wrapper.text()).toContain('Boxed warning，页码未标注')
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({ method: 'POST' }))
-    expect(wrapper.text()).toContain('资料原文指出')
+    expect(wrapper.text()).toContain('标签黑框警告指出')
+    expect(wrapper.text()).toContain('核对结论')
 
     await wrapper.get('.text-button').trigger('click')
     await flushPromises()

@@ -183,7 +183,7 @@ onMounted(async () => {
         </section>
 
         <section v-if="result.status === 'answered' && result.claims.length" class="answer-summary" aria-label="资料摘要">
-          <p class="section-label">资料摘要</p>
+          <p class="section-label">核对结论</p>
           <ul>
             <li v-for="claim in result.claims" :key="claim.text">
               <span>{{ claim.text }}</span>
@@ -195,7 +195,7 @@ onMounted(async () => {
         <section v-if="result.citations.length" class="evidence-list" aria-labelledby="evidence-heading">
           <div class="evidence-heading">
             <div>
-              <p class="section-label">可回查依据</p>
+              <p class="section-label">精准匹配依据</p>
               <h2 id="evidence-heading">原文证据</h2>
             </div>
             <span>{{ result.citations.length }} 条</span>

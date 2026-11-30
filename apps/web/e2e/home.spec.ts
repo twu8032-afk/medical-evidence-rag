@@ -12,7 +12,7 @@ test('searches published evidence and expands the database citation context', as
   await page.getByRole('button', { name: '核对资料' }).click()
 
   await expect(page.getByText('已检索到依据')).toBeVisible()
-  await expect(page.getByLabel('资料摘要')).toContainText('资料原文指出')
+  await expect(page.getByLabel('资料摘要')).toContainText('标签黑框警告指出')
   const arthrotecEvidence = page.getByRole('region', { name: /ARTHROTEC \/ U\.S\. Food and Drug Administration/ })
   const boxedWarningCard = arthrotecEvidence.getByRole('article').filter({ hasText: 'Boxed warning，页码未标注' })
   await expect(boxedWarningCard).toBeVisible()

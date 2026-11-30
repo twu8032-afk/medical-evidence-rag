@@ -61,6 +61,7 @@ async function toggleContext() {
       </div>
     </dl>
 
+    <p class="excerpt-label">匹配原文摘录（英文）</p>
     <blockquote>{{ citation.excerpt }}</blockquote>
 
     <div class="actions">

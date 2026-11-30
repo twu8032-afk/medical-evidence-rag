@@ -1,7 +1,15 @@
 import pytest
 
-from app.answering.service import classify_scope, validate_claim_citations
+from app.answering.service import (
+    _filter_to_explicit_document,
+    _translate_relevant_excerpt,
+    classify_scope,
+    validate_claim_citations,
+)
 from app.schemas.answers import AnswerClaim
+from app.schemas.evidence import EvidenceSearchResult
+from datetime import date
+from uuid import uuid4
 
 
 @pytest.mark.parametrize(
@@ -36,3 +44,58 @@ def test_claim_citation_validation_rejects_missing_or_unknown_citations():
 
 def test_claim_citation_validation_accepts_selected_citations():
     validate_claim_citations([AnswerClaim(text="资料原文指出：内容", citation_ids=["CIT-1"])], {"CIT-1"})
+
+
+def test_openfda_boxed_warning_is_answered_in_chinese_not_as_a_full_english_chunk():
+    result = EvidenceSearchResult(
+        citation_id="CIT-ARTHROTEC",
+        score=10,
+        matched_terms=["arthrotec", "boxed", "warning"],
+        document_title="ARTHROTEC",
+        organization="U.S. Food and Drug Administration (OpenFDA)",
+        document_type="drug_label",
+        version="38-20250814",
+        effective_date=date(2025, 8, 14),
+        section_path=["Boxed warning"],
+        page_start=None,
+        page_end=None,
+        excerpt=(
+            "WARNING: RISK OF UTERINE RUPTURE, ABORTION, PREMATURE BIRTH, BIRTH DEFECTS; "
+            "SERIOUS CARDIOVASCULAR EVENTS; AND SERIOUS GASTROINTESTINAL EVENTS."
+        ),
+        source_url="https://api.fda.gov/drug/label.json",
+        index_version_id=uuid4(),
+    )
+
+    summary = _translate_relevant_excerpt(result)
+
+    assert summary.startswith("标签黑框警告指出：")
+    assert "子宫破裂" in summary
+    assert "WARNING:" not in summary
+
+
+def test_explicit_drug_query_excludes_other_labels_from_answer_evidence():
+    def result(title: str, citation_id: str) -> EvidenceSearchResult:
+        return EvidenceSearchResult(
+            citation_id=citation_id,
+            score=10,
+            matched_terms=["boxed", "warning"],
+            document_title=title,
+            organization="U.S. Food and Drug Administration (OpenFDA)",
+            document_type="drug_label",
+            version="1-20250101",
+            effective_date=date(2025, 1, 1),
+            section_path=["Boxed warning"],
+            page_start=None,
+            page_end=None,
+            excerpt="WARNING: label text.",
+            source_url="https://api.fda.gov/drug/label.json",
+            index_version_id=uuid4(),
+        )
+
+    selected = _filter_to_explicit_document(
+        "ARTHROTEC boxed warning",
+        [result("ARTHROTEC", "CIT-ARTHROTEC"), result("bupropion", "CIT-BUPROPION")],
+    )
+
+    assert [item.document_title for item in selected] == ["ARTHROTEC"]

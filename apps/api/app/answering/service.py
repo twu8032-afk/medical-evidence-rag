@@ -1,6 +1,7 @@
 """Safety-gated answers that remain bound to retrieved evidence."""
 
 from dataclasses import dataclass
+import re
 from time import perf_counter
 from uuid import UUID
 
@@ -68,11 +69,107 @@ def validate_claim_citations(claims: list[AnswerClaim], allowed_citation_ids: se
 
 def _compose_evidence_bound_answer(results: list[EvidenceSearchResult]) -> tuple[str, list[AnswerClaim]]:
     claims = [
-        AnswerClaim(text=f"资料原文指出：{result.excerpt}", citation_ids=[result.citation_id])
+        AnswerClaim(text=_translate_relevant_excerpt(result), citation_ids=[result.citation_id])
         for result in results[:3]
     ]
     answer = "\n".join(f"- {claim.text} [{claim.citation_ids[0]}]" for claim in claims)
     return answer, claims
+
+
+def _split_evidence_sentences(text: str) -> list[str]:
+    """Keep short evidence units so one retrieved chunk cannot dominate the answer."""
+    units = re.split(r"\s*[•▪]\s*|(?<=[.!?])\s+|(?<=[。！？])", text)
+    return [re.sub(r"\s+", " ", unit).strip(" -") for unit in units if unit.strip()]
+
+
+def _translate_relevant_excerpt(result: EvidenceSearchResult) -> str:
+    """Return a bounded Chinese fact summary for the frozen OpenFDA pilot.
+
+    This is intentionally deterministic: it uses reviewed label patterns rather
+    than an unapproved generative model, while the citation remains the source
+    of truth and can be expanded in the UI.
+    """
+    text = result.excerpt.casefold()
+    title = result.document_title.casefold()
+    if "boxed warning" in " ".join(result.section_path).casefold():
+        if "arthrotec" in title or "uterine rupture" in text:
+            return "标签黑框警告指出：妊娠期间使用其中的米索前列醇成分可能导致子宫破裂、流产、早产或出生缺陷；同时提示严重心血管和胃肠道事件风险，妊娠期禁用。"
+        if "paclitaxel" in title or "myelosuppression" in text:
+            return "标签黑框警告指出：基线中性粒细胞计数低于 1,500 cells/mm³ 时不得使用；需监测可能导致感染或脓毒症的严重中性粒细胞减少，并频繁进行全血细胞计数。"
+        if "bleomycin" in title or "pulmonary fibrosis" in text:
+            return "标签黑框警告指出：肺纤维化是博来霉素最严重的毒性，肺炎可能进展为肺纤维化；应由有经验的医生在具备相应诊疗条件的环境下使用。"
+        if "bupropion" in title or "suicidal" in text:
+            return "标签黑框警告指出：抗抑郁药可能增加儿童、青少年和年轻成人出现自杀想法和行为的风险；开始治疗后需监测症状恶化及相关想法或行为。"
+
+    units = _split_evidence_sentences(result.excerpt)
+    relevant = units[:2]
+    if relevant:
+        return "资料原文要点：" + "；".join(relevant) + "（原文为英文，请展开下方引用查看完整上下文。）"
+    return "当前命中的资料未能提取出可独立阅读的短句，请展开下方引用核对原文。"
+
+
+def _compact_result_excerpt(result: EvidenceSearchResult) -> EvidenceSearchResult:
+    """Shorten the visible evidence card without changing stored citation text."""
+    units = _split_evidence_sentences(result.excerpt)
+    compact = " ".join(units[:2])
+    if len(compact) > 420:
+        compact = compact[:417].rstrip() + "..."
+    return result.model_copy(update={"excerpt": compact or result.excerpt[:420]})
+
+
+def _normalize_entity_text(value: str) -> str:
+    return re.sub(r"[^\w\u4e00-\u9fff]+", "", value.casefold())
+
+
+def _has_explicit_document_entity(query: str, result: EvidenceSearchResult) -> bool:
+    """Match an explicit drug/entity mention to the evidence document title."""
+    query_text = _normalize_entity_text(query)
+    title_text = _normalize_entity_text(result.document_title)
+    if not title_text or title_text in query_text:
+        return bool(title_text)
+
+    # FDA titles can contain dosage/form words. Matching meaningful title tokens
+    # keeps a query such as "paclitaxel boxed warning" tied to its label without
+    # treating generic words like "drug" as an entity.
+    title_tokens = [
+        token for token in re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+", result.document_title.casefold())
+        if len(token) >= 4 and token not in {"drug", "label", "openfda"}
+    ]
+    return any(_normalize_entity_text(token) in query_text for token in title_tokens)
+
+
+def _filter_to_explicit_document(query: str, results: list[EvidenceSearchResult]) -> list[EvidenceSearchResult]:
+    """Avoid presenting unrelated labels when the user names one document."""
+    matched = [result for result in results if _has_explicit_document_entity(query, result)]
+    return matched or results
+
+
+def _select_answer_results(query: str, results: list[EvidenceSearchResult]) -> list[EvidenceSearchResult]:
+    """Limit the answer payload to evidence that directly matches the question intent."""
+    normalized_query = query.casefold().replace(" ", "")
+    section_terms = {
+        "boxedwarning": ("boxed warning", "black box warning", "blackboxedwarning"),
+        "黑框警告": ("boxed warning",),
+        "dosageandadministration": ("dosage and administration", "用法用量"),
+        "用法用量": ("dosage and administration",),
+        "contraindications": ("contraindications", "禁忌"),
+        "禁忌": ("contraindications",),
+        "adversereactions": ("adverse reactions", "不良反应"),
+        "不良反应": ("adverse reactions",),
+        "druginteractions": ("drug interactions", "相互作用"),
+        "相互作用": ("drug interactions",),
+    }
+    scoped_results = _filter_to_explicit_document(query, results)
+    for phrase, aliases in section_terms.items():
+        if phrase in normalized_query:
+            targeted = [
+                result
+                for result in scoped_results
+                if any(alias in " ".join(result.section_path).casefold() for alias in aliases)
+            ]
+            if targeted:
+                return targeted[:3]
+    return scoped_results[:3]
 
 
 def _has_version_comparison_request(query: str) -> bool:
@@ -191,13 +288,14 @@ async def answer_evidence(
             "reason": "Version comparison is displayed without claims.",
         }
     else:
-        answer, claims = _compose_evidence_bound_answer(retrieval.results)
+        answer_results = _select_answer_results(query, retrieval.results)
+        answer, claims = _compose_evidence_bound_answer(answer_results)
         retrieval_config["answering"] = {
             "strategy": "evidence-bound-composer-v1",
             "selected_citation_ids": [citation_id for claim in claims for citation_id in claim.citation_ids],
         }
         try:
-            validate_claim_citations(claims, {result.citation_id for result in retrieval.results})
+            validate_claim_citations(claims, {result.citation_id for result in answer_results})
         except ValueError as error:
             status = AnswerStatus.INSUFFICIENT_EVIDENCE
             detail = "已检索到资料，但引用校验未通过，系统未生成资料摘要。"
@@ -232,5 +330,11 @@ async def answer_evidence(
         retrieval_config=retrieval_config,
         index_version_ids=retrieval.index_version_ids,
         strategy=retrieval.strategy,
-        results=retrieval.results,
+        results=[_compact_result_excerpt(result) for result in (
+            _select_answer_results(query, retrieval.results)
+            if retrieval.results and not (
+                _has_version_comparison_request(query) and _has_multiple_versions(retrieval.results)
+            )
+            else retrieval.results
+        )],
     )
