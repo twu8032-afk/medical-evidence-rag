@@ -20,7 +20,7 @@ SECTION_INTENTS = (
     SectionIntent(
         name="boxed_warning",
         query_aliases=("boxed warning", "black box warning", "warning", "黑框警告"),
-        section_aliases=("boxed warning",),
+        section_aliases=("boxed warning", "black box warning", "黑框警告"),
     ),
     SectionIntent(
         name="dosage_and_administration",
@@ -33,22 +33,22 @@ SECTION_INTENTS = (
             "用量",
             "剂量",
         ),
-        section_aliases=("dosage and administration",),
+        section_aliases=("dosage and administration", "用法用量"),
     ),
     SectionIntent(
         name="contraindications",
         query_aliases=("contraindications", "禁忌症", "禁忌"),
-        section_aliases=("contraindications",),
+        section_aliases=("contraindications", "禁忌症", "禁忌"),
     ),
     SectionIntent(
         name="adverse_reactions",
         query_aliases=("adverse reactions", "不良反应"),
-        section_aliases=("adverse reactions",),
+        section_aliases=("adverse reactions", "不良反应"),
     ),
     SectionIntent(
         name="drug_interactions",
         query_aliases=("drug interactions", "药物相互作用", "相互作用"),
-        section_aliases=("drug interactions",),
+        section_aliases=("drug interactions", "药物相互作用", "相互作用"),
     ),
 )
 

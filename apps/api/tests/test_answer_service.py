@@ -179,3 +179,26 @@ def test_answer_section_selection_uses_shared_dosage_intent(query: str):
     )
 
     assert [item.citation_id for item in selected] == ["CIT-DOSE"]
+
+
+def test_answer_section_selection_does_not_fall_back_to_unrelated_sections():
+    result = EvidenceSearchResult(
+        citation_id="CIT-WARNING",
+        score=10,
+        matched_terms=["paclitaxel"],
+        document_title="PACLITAXEL",
+        organization="U.S. Food and Drug Administration (OpenFDA)",
+        document_type="drug_label",
+        version="1-20250101",
+        effective_date=date(2025, 1, 1),
+        section_path=["Boxed warning"],
+        page_start=None,
+        page_end=None,
+        excerpt="PACLITAXEL label text.",
+        source_url="https://api.fda.gov/drug/label.json",
+        index_version_id=uuid4(),
+    )
+
+    selected = _select_answer_results("PACLITAXEL dosage", [result])
+
+    assert selected == []

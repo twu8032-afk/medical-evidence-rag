@@ -169,8 +169,7 @@ def _select_answer_results(query: str, results: list[EvidenceSearchResult]) -> l
             for result in scoped_results
             if any(intent_matches_section(intent, result.section_path) for intent in intents)
         ]
-        if targeted:
-            return targeted[:3]
+        return targeted[:3]
     return scoped_results[:3]
 
 
@@ -274,6 +273,7 @@ async def answer_evidence(
         "safety": {"passed": True, "matched_rule": None},
     }
     retrieved_results = _deduplicate_citations(retrieval.results)
+    response_results = retrieved_results
 
     if not retrieved_results:
         status = AnswerStatus.INSUFFICIENT_EVIDENCE
@@ -292,26 +292,37 @@ async def answer_evidence(
         }
     else:
         answer_results = _select_answer_results(query, retrieved_results)
-        answer, claims = _compose_evidence_bound_answer(answer_results)
-        retrieval_config["answering"] = {
-            "strategy": "evidence-bound-composer-v1",
-            "selected_citation_ids": [citation_id for claim in claims for citation_id in claim.citation_ids],
-        }
-        try:
-            validate_claim_citations(claims, {result.citation_id for result in answer_results})
-        except ValueError as error:
+        response_results = answer_results
+        if not answer_results:
             status = AnswerStatus.INSUFFICIENT_EVIDENCE
-            detail = "已检索到资料，但引用校验未通过，系统未生成资料摘要。"
+            detail = "当前已收录资料未提供与所请求药品章节相符的可回查原文。这不表示医学上不存在相关信息。"
             answer = None
             claims = []
-            retrieval_config["citation_validation"] = {"passed": False, "reason": str(error)}
-        else:
-            status = AnswerStatus.ANSWERED
-            detail = "以下摘要仅整理本次检索到的已发布资料原文，供资料核对，不构成个体化医疗建议。"
             retrieval_config["citation_validation"] = {
                 "passed": True,
-                "reason": "All claims cite selected evidence.",
+                "reason": "No evidence matched the explicit drug-label section intent.",
             }
+        else:
+            answer, claims = _compose_evidence_bound_answer(answer_results)
+            retrieval_config["answering"] = {
+                "strategy": "evidence-bound-composer-v1",
+                "selected_citation_ids": [citation_id for claim in claims for citation_id in claim.citation_ids],
+            }
+            try:
+                validate_claim_citations(claims, {result.citation_id for result in answer_results})
+            except ValueError as error:
+                status = AnswerStatus.INSUFFICIENT_EVIDENCE
+                detail = "已检索到资料，但引用校验未通过，系统未生成资料摘要。"
+                answer = None
+                claims = []
+                retrieval_config["citation_validation"] = {"passed": False, "reason": str(error)}
+            else:
+                status = AnswerStatus.ANSWERED
+                detail = "以下摘要仅整理本次检索到的已发布资料原文，供资料核对，不构成个体化医疗建议。"
+                retrieval_config["citation_validation"] = {
+                    "passed": True,
+                    "reason": "All claims cite selected evidence.",
+                }
 
     if record_audit:
         await _record_answer_audit(
@@ -333,11 +344,8 @@ async def answer_evidence(
         retrieval_config=retrieval_config,
         index_version_ids=retrieval.index_version_ids,
         strategy=retrieval.strategy,
-        results=[result.model_copy(update={"excerpt": _section_label(result.section_path)}) for result in (
-            _select_answer_results(query, retrieved_results)
-            if retrieved_results and not (
-                _has_version_comparison_request(query) and _has_multiple_versions(retrieved_results)
-            )
-            else retrieved_results
-        )],
+        results=[
+            result.model_copy(update={"excerpt": _section_label(result.section_path)})
+            for result in response_results
+        ],
     )

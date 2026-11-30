@@ -155,6 +155,28 @@ def test_openfda_dosage_synonyms_exclude_boxed_warning(query: str):
     assert [result.chunk.chunk_id for result in results] == ["paclitaxel-dose"]
 
 
+def test_openfda_named_drug_and_section_are_hard_filters_before_ranking():
+    chunks = [
+        EvidenceChunk("paclitaxel-dose", "PACLITAXEL dosage content", "paclitaxel", "PACLITAXEL", "v1", date(2025, 8, 14), "https://example.test", 0, ("Dosage and administration",)),
+        EvidenceChunk("paclitaxel-warning", "PACLITAXEL dosage dosage dosage", "paclitaxel", "PACLITAXEL", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+        EvidenceChunk("bupropion-dose", "PACLITAXEL dosage content", "bupropion", "bupropion", "v1", date(2025, 8, 14), "https://example.test", 0, ("Dosage and administration",)),
+    ]
+
+    results = KeywordRetriever().search("PACLITAXEL dosage", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["paclitaxel-dose"]
+
+
+def test_openfda_known_section_does_not_fall_back_to_an_unrelated_section():
+    chunks = [
+        EvidenceChunk("paclitaxel-warning", "PACLITAXEL dosage content", "paclitaxel", "PACLITAXEL", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+    ]
+
+    results = KeywordRetriever().search("PACLITAXEL dosage", chunks)
+
+    assert results == []
+
+
 def test_section_intent_normalization_detects_multiple_requested_label_sections():
     intents = detect_section_intents("PACLITAXEL 禁忌症和不良反应")
 

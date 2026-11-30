@@ -51,6 +51,9 @@ class KeywordRetriever:
     def search(self, question: str, chunks: Iterable[EvidenceChunk]) -> list[RetrievalResult]:
         chunk_list = list(chunks)
         chunk_list = self._scope_to_explicit_document(question, chunk_list)
+        chunk_list = self._scope_to_explicit_label_sections(question, chunk_list)
+        if not chunk_list:
+            return []
         query_terms = self._query_terms(question, chunk_list)
         structured_sections = self._structured_sections(question, chunk_list)
         results: list[RetrievalResult] = []
@@ -81,6 +84,26 @@ class KeywordRetriever:
         # Prefer explicitly requested registry fields over the NCT-bearing
         # record summary, but only when those structured sections exist.
         return structured_results or ranked_results
+
+    @staticmethod
+    def _scope_to_explicit_label_sections(
+        question: str,
+        chunks: list[EvidenceChunk],
+    ) -> list[EvidenceChunk]:
+        """Enforce explicit drug-label sections before score-based ranking.
+
+        Label intents have clinical meaning. Once one is detected, unrelated
+        sections must not become a fallback merely because their text happens
+        to share more query terms.
+        """
+        intents = detect_section_intents(question)
+        if not intents:
+            return chunks
+        return [
+            chunk
+            for chunk in chunks
+            if any(intent_matches_section(intent, chunk.section_path) for intent in intents)
+        ]
 
     @staticmethod
     def _scope_to_explicit_document(question: str, chunks: list[EvidenceChunk]) -> list[EvidenceChunk]:
