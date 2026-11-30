@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import EvidenceCard from './components/EvidenceCard.vue'
 import type { AnswerResponse, SearchFilters } from './api/evidence'
@@ -18,6 +18,35 @@ const result = ref<AnswerResponse | null>(null)
 const isSearching = ref(false)
 const searchError = ref<string | null>(null)
 const serviceStatus = ref<'checking' | 'connected' | 'unavailable'>('checking')
+const activeRequest = ref<AbortController | null>(null)
+let scheduledSearch = false
+const selectedPilot = ref('arthrotec')
+const pilotRecords = [
+  { id: 'arthrotec', title: 'ARTHROTEC', version: '38-20250814', effectiveDate: '2025-08-14' },
+  { id: 'bupropion', title: 'bupropion', version: '4-20220113', effectiveDate: '2022-01-13' },
+  { id: 'paclitaxel', title: 'PACLITAXEL', version: '9-20230501', effectiveDate: '2023-05-01' },
+  { id: 'bleomycin', title: 'Bleomycin', version: '7-20241010', effectiveDate: '2024-10-10' },
+  { id: 'amikacin', title: 'Amikacin Sulfate', version: '4-20180129', effectiveDate: '2018-01-29' },
+]
+
+function selectedRecord() {
+  return pilotRecords.find((record) => record.id === selectedPilot.value) ?? pilotRecords[0]
+}
+
+function applyPilotRecord() {
+  const record = selectedRecord()
+  filters.value.version = record.version
+  filters.value.effectiveDate = record.effectiveDate
+}
+
+function syncPilotWithQuery(value: string) {
+  const normalized = value.toLocaleLowerCase()
+  const record = pilotRecords.find((candidate) => normalized.includes(candidate.title.toLocaleLowerCase()))
+  if (record) {
+    selectedPilot.value = record.id
+    applyPilotRecord()
+  }
+}
 
 const statusLabel = computed(() => {
   const labels = {
@@ -51,24 +80,53 @@ async function submitSearch() {
     return
   }
 
+  activeRequest.value?.abort()
+  const request = new AbortController()
+  activeRequest.value = request
   isSearching.value = true
   searchError.value = null
   try {
-    result.value = await httpEvidenceClient.answer(query.value, filters.value)
-  } catch {
+    result.value = await httpEvidenceClient.answer(query.value, filters.value, request.signal)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return
     result.value = null
     searchError.value = '资料检索服务暂不可用，未完成本次原文核对。请稍后重试。'
   } finally {
-    isSearching.value = false
+    if (activeRequest.value === request) {
+      activeRequest.value = null
+      isSearching.value = false
+    }
   }
+}
+
+function scheduleSearch() {
+  if (scheduledSearch) return
+  scheduledSearch = true
+  queueMicrotask(() => {
+    scheduledSearch = false
+    void submitSearch()
+  })
 }
 
 function loadScenario(scenarioQuery: string) {
   query.value = scenarioQuery
-  void submitSearch()
 }
 
+watch(query, (value) => {
+  syncPilotWithQuery(value)
+  scheduleSearch()
+})
+watch(selectedPilot, () => {
+  const record = selectedRecord()
+  if (!query.value.toLocaleLowerCase().includes(record.title.toLocaleLowerCase())) query.value = `${record.title} `
+  applyPilotRecord()
+  scheduleSearch()
+})
+
+watch(filters, scheduleSearch, { deep: true })
+
 onMounted(async () => {
+  applyPilotRecord()
   try {
     const health = await getHealthStatus()
     serviceStatus.value = health.status === 'ok' && health.database === 'connected' ? 'connected' : 'unavailable'
@@ -119,25 +177,11 @@ onMounted(async () => {
             </select>
           </label>
           <label>
-            资料版本
-            <select v-model="filters.version">
-              <option value="all">全部版本</option>
-              <option value="38-20250814">ARTHROTEC · 38-20250814</option>
-              <option value="4-20220113">bupropion · 4-20220113</option>
-              <option value="9-20230501">PACLITAXEL · 9-20230501</option>
-              <option value="7-20241010">Bleomycin · 7-20241010</option>
-              <option value="4-20180129">Amikacin Sulfate · 4-20180129</option>
-            </select>
-          </label>
-          <label>
-            生效日期
-            <select v-model="filters.effectiveDate">
-              <option value="all">全部日期</option>
-              <option value="2025-08-14">2025-08-14</option>
-              <option value="2022-01-13">2022-01-13</option>
-              <option value="2023-05-01">2023-05-01</option>
-              <option value="2024-10-10">2024-10-10</option>
-              <option value="2018-01-29">2018-01-29</option>
+            受控药品
+            <select v-model="selectedPilot" name="controlled-drug">
+              <option v-for="record in pilotRecords" :key="record.id" :value="record.id">
+                {{ record.title }} · {{ record.version }}
+              </option>
             </select>
           </label>
         </div>
@@ -206,7 +250,6 @@ onMounted(async () => {
               v-for="citation in group.citations"
               :key="citation.id"
               :citation="citation"
-              :load-detail="httpEvidenceClient.getCitation"
             />
           </section>
         </section>

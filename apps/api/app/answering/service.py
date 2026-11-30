@@ -101,20 +101,22 @@ def _translate_relevant_excerpt(result: EvidenceSearchResult) -> str:
         if "bupropion" in title or "suicidal" in text:
             return "标签黑框警告指出：抗抑郁药可能增加儿童、青少年和年轻成人出现自杀想法和行为的风险；开始治疗后需监测症状恶化及相关想法或行为。"
 
-    units = _split_evidence_sentences(result.excerpt)
-    relevant = units[:2]
-    if relevant:
-        return "资料原文要点：" + "；".join(relevant) + "（原文为英文，请展开下方引用查看完整上下文。）"
-    return "当前命中的资料未能提取出可独立阅读的短句，请展开下方引用核对原文。"
+    section = _section_label(result.section_path)
+    return f"已定位到该药品标签的“{section}”章节；当前系统仅基于可回查的官方标签记录提供资料核对结论。"
 
 
-def _compact_result_excerpt(result: EvidenceSearchResult) -> EvidenceSearchResult:
-    """Shorten the visible evidence card without changing stored citation text."""
-    units = _split_evidence_sentences(result.excerpt)
-    compact = " ".join(units[:2])
-    if len(compact) > 420:
-        compact = compact[:417].rstrip() + "..."
-    return result.model_copy(update={"excerpt": compact or result.excerpt[:420]})
+def _section_label(section_path: list[str]) -> str:
+    value = " / ".join(section_path).casefold()
+    labels = {
+        "boxed warning": "黑框警告",
+        "dosage and administration": "用法用量",
+        "contraindications": "禁忌症",
+        "adverse reactions": "不良反应",
+        "drug interactions": "药物相互作用",
+        "warnings and precautions": "警告与注意事项",
+        "warnings": "警告",
+    }
+    return next((label for source, label in labels.items() if source in value), "相关标签章节")
 
 
 def _normalize_entity_text(value: str) -> str:
@@ -330,7 +332,7 @@ async def answer_evidence(
         retrieval_config=retrieval_config,
         index_version_ids=retrieval.index_version_ids,
         strategy=retrieval.strategy,
-        results=[_compact_result_excerpt(result) for result in (
+        results=[result.model_copy(update={"excerpt": _section_label(result.section_path)}) for result in (
             _select_answer_results(query, retrieval.results)
             if retrieval.results and not (
                 _has_version_comparison_request(query) and _has_multiple_versions(retrieval.results)

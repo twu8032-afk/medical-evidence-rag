@@ -8,7 +8,7 @@ test('shows the live backend and database connection status', async ({ page }) =
   await expect(page.getByText('服务已连接')).toBeVisible()
 })
 
-test('searches published evidence and expands the database citation context', async ({ page }) => {
+test('searches published evidence without exposing an English evidence excerpt', async ({ page }) => {
   await page.getByRole('button', { name: '核对资料' }).click()
 
   await expect(page.getByText('已检索到依据')).toBeVisible()
@@ -16,8 +16,8 @@ test('searches published evidence and expands the database citation context', as
   const arthrotecEvidence = page.getByRole('region', { name: /ARTHROTEC \/ U\.S\. Food and Drug Administration/ })
   const boxedWarningCard = arthrotecEvidence.getByRole('article').filter({ hasText: 'Boxed warning，页码未标注' })
   await expect(boxedWarningCard).toBeVisible()
-  await boxedWarningCard.getByRole('button', { name: '查看原文上下文' }).click()
-  await expect(page.getByTestId('citation-context')).toContainText('ARTHROTEC')
+  await expect(boxedWarningCard.getByText('WARNING:')).not.toBeVisible()
+  await expect(boxedWarningCard.getByRole('link', { name: '打开官方来源' })).toBeVisible()
 })
 
 test('shows controlled insufficient-evidence state from the API', async ({ page }) => {

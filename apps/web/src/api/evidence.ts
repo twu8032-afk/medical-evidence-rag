@@ -48,6 +48,5 @@ export interface AnswerResponse {
 }
 
 export interface EvidenceClient {
-  answer(query: string, filters: SearchFilters): Promise<AnswerResponse>
-  getCitation(citationId: string): Promise<CitationDetail>
+  answer(query: string, filters: SearchFilters, signal?: AbortSignal): Promise<AnswerResponse>
 }

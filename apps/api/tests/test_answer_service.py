@@ -99,3 +99,27 @@ def test_explicit_drug_query_excludes_other_labels_from_answer_evidence():
     )
 
     assert [item.document_title for item in selected] == ["ARTHROTEC"]
+
+
+def test_unmapped_section_returns_a_chinese_structured_conclusion_without_english_excerpt():
+    result = EvidenceSearchResult(
+        citation_id="CIT-DOSE",
+        score=10,
+        matched_terms=["dosage"],
+        document_title="ARTHROTEC",
+        organization="U.S. Food and Drug Administration (OpenFDA)",
+        document_type="drug_label",
+        version="38-20250814",
+        effective_date=date(2025, 8, 14),
+        section_path=["Dosage and administration"],
+        page_start=None,
+        page_end=None,
+        excerpt="For oral administration, take the tablet with food.",
+        source_url="https://api.fda.gov/drug/label.json",
+        index_version_id=uuid4(),
+    )
+
+    summary = _translate_relevant_excerpt(result)
+
+    assert "用法用量" in summary
+    assert "take the tablet" not in summary

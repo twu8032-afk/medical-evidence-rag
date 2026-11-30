@@ -105,3 +105,39 @@ def test_keyword_retrieval_falls_back_when_the_requested_structured_section_is_a
     results = KeywordRetriever().search("核对 NCT02853292 登记记录中的主要结局字段。", chunks)
 
     assert [result.chunk.chunk_id for result in results] == ["record"]
+
+
+def test_openfda_named_drug_and_section_query_excludes_other_drugs_and_sections():
+    chunks = [
+        EvidenceChunk("arthrotec-warning", "ARTHROTEC warning content", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+        EvidenceChunk("bupropion-warning", "bupropion warning content", "bupropion", "bupropion", "v1", date(2022, 1, 13), "https://example.test", 0, ("Boxed warning",)),
+        EvidenceChunk("arthrotec-dose", "ARTHROTEC dose content", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Dosage and administration",)),
+    ]
+
+    results = KeywordRetriever().search("ARTHROTEC boxed warning", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["arthrotec-warning"]
+
+
+def test_openfda_chinese_section_alias_matches_same_drug_section():
+    chunks = [
+        EvidenceChunk("arthrotec-dose", "ARTHROTEC dose content", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Dosage and administration",)),
+        EvidenceChunk("arthrotec-warning", "ARTHROTEC warning content", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+    ]
+
+    results = KeywordRetriever().search("ARTHROTEC 用法用量", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["arthrotec-dose"]
+
+
+def test_openfda_warning_and_boxed_warning_resolve_to_the_same_section():
+    chunks = [
+        EvidenceChunk("boxed", "ARTHROTEC warning content", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Boxed warning",)),
+        EvidenceChunk("cautions", "ARTHROTEC caution content", "arthrotec", "ARTHROTEC", "v1", date(2025, 8, 14), "https://example.test", 0, ("Warnings and cautions",)),
+    ]
+
+    plain_warning = KeywordRetriever().search("ARTHROTEC warning", chunks)
+    boxed_warning = KeywordRetriever().search("ARTHROTEC boxed warning", chunks)
+
+    assert [result.chunk.chunk_id for result in plain_warning] == ["boxed"]
+    assert [result.chunk.chunk_id for result in boxed_warning] == ["boxed"]

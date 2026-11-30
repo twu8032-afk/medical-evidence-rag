@@ -17,9 +17,9 @@ const searchPayload: {
   strategy: 'keyword',
   status: 'answered',
   detail: '以下摘要仅整理本次检索到的已发布资料原文，供资料核对，不构成个体化医疗建议。',
-  answer: '- 标签黑框警告指出：ARTHROTEC 的 boxed warning 原文。 [CIT-OPENFDA-ARTHROTEC-C001]',
+  answer: '- 标签黑框警告指出：ARTHROTEC 妊娠期禁用，并提示严重心血管和胃肠道事件风险。 [CIT-OPENFDA-ARTHROTEC-C001]',
   claims: [{
-    text: '标签黑框警告指出：ARTHROTEC 的 boxed warning 原文。',
+    text: '标签黑框警告指出：ARTHROTEC 妊娠期禁用，并提示严重心血管和胃肠道事件风险。',
     citation_ids: ['CIT-OPENFDA-ARTHROTEC-C001'],
   }],
   results: [{
@@ -78,7 +78,7 @@ describe('App', () => {
     expect(wrapper.text()).toContain('服务已连接')
   })
 
-  it('renders database search evidence and loads its source context', async () => {
+  it('renders database search evidence without exposing an English source excerpt', async () => {
     const wrapper = mount(App)
     await searchFor(wrapper, 'ARTHROTEC boxed warning')
 
@@ -89,11 +89,8 @@ describe('App', () => {
     expect(wrapper.text()).toContain('标签黑框警告指出')
     expect(wrapper.text()).toContain('核对结论')
 
-    await wrapper.get('.text-button').trigger('click')
-    await flushPromises()
-
-    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/citations/CIT-OPENFDA-ARTHROTEC-C001')
-    expect(wrapper.get('[data-testid="citation-context"]').text()).toContain('boxed warning')
+    expect(wrapper.text()).not.toContain('ARTHROTEC 的 boxed warning 原文。')
+    expect(wrapper.text()).toContain('打开官方来源')
   })
 
   it('uses a controlled response when the API has no matching evidence', async () => {
@@ -110,21 +107,20 @@ describe('App', () => {
     expect(wrapper.text()).toContain('不表示医学上不存在相关信息')
   })
 
-  it('sends version and effective-date filters to the evidence API', async () => {
+  it('links every controlled-drug selection to its version and effective-date filters', async () => {
     const wrapper = mount(App)
     await wrapper.findAll('select')[0].setValue('drug_label')
-    await wrapper.findAll('select')[2].setValue('38-20250814')
-    await wrapper.findAll('select')[3].setValue('2025-08-14')
-    await searchFor(wrapper, 'ARTHROTEC adverse reactions')
+    await wrapper.get('select[name="controlled-drug"]').setValue('paclitaxel')
+    await flushPromises()
 
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
       body: expect.stringContaining('"document_type":"drug_label"'),
     }))
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
-      body: expect.stringContaining('"version":"38-20250814"'),
+      body: expect.stringContaining('"version":"9-20230501"'),
     }))
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
-      body: expect.stringContaining('"effective_date":"2025-08-14"'),
+      body: expect.stringContaining('"effective_date":"2023-05-01"'),
     }))
   })
 

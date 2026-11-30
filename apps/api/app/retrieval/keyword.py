@@ -19,6 +19,17 @@ STRUCTURED_FIELD_ALIASES = {
     "主要结局": ("primary outcomes",),
     "研究标题": ("study record",),
     "总体状态": ("study record",),
+    "黑框警告": ("boxed warning",),
+    "boxed warning": ("boxed warning",),
+    "warning": ("boxed warning",),
+    "用法用量": ("dosage and administration",),
+    "dosage and administration": ("dosage and administration",),
+    "禁忌": ("contraindications",),
+    "contraindications": ("contraindications",),
+    "不良反应": ("adverse reactions",),
+    "adverse reactions": ("adverse reactions",),
+    "相互作用": ("drug interactions",),
+    "drug interactions": ("drug interactions",),
 }
 
 
@@ -49,6 +60,7 @@ class KeywordRetriever:
 
     def search(self, question: str, chunks: Iterable[EvidenceChunk]) -> list[RetrievalResult]:
         chunk_list = list(chunks)
+        chunk_list = self._scope_to_explicit_document(question, chunk_list)
         query_terms = self._query_terms(question, chunk_list)
         structured_sections = self._structured_sections(question, chunk_list)
         results: list[RetrievalResult] = []
@@ -79,6 +91,21 @@ class KeywordRetriever:
         # Prefer explicitly requested registry fields over the NCT-bearing
         # record summary, but only when those structured sections exist.
         return structured_results or ranked_results
+
+    @staticmethod
+    def _scope_to_explicit_document(question: str, chunks: list[EvidenceChunk]) -> list[EvidenceChunk]:
+        """Restrict a named medicine query before scoring its label sections."""
+        question_terms = set(LATIN_TERM.findall(question.casefold()))
+        matched_titles = {
+            chunk.document_title
+            for chunk in chunks
+            if any(
+                token in question_terms
+                for token in LATIN_TERM.findall(chunk.document_title.casefold())
+                if len(token) >= 4 and token not in {"drug", "label", "openfda"}
+            )
+        }
+        return [chunk for chunk in chunks if chunk.document_title in matched_titles] if matched_titles else chunks
 
     @staticmethod
     def _structured_sections(question: str, chunks: list[EvidenceChunk]) -> frozenset[str]:
@@ -131,9 +158,9 @@ class KeywordRetriever:
 
         for term in query_terms:
             term_score = 0
-            if term.value in chunk_text:
+            if KeywordRetriever._term_matches(term.value, chunk_text):
                 term_score += term.text_score
-            if term.value in section_text:
+            if KeywordRetriever._term_matches(term.value, section_text):
                 term_score += term.section_score
 
             if term_score:
@@ -146,3 +173,9 @@ class KeywordRetriever:
             return 0, []
 
         return direct_score, direct_matches
+
+    @staticmethod
+    def _term_matches(term: str, text: str) -> bool:
+        if LATIN_TERM.fullmatch(term):
+            return re.search(rf"(?<![a-z0-9-]){re.escape(term)}(?![a-z0-9-])", text) is not None
+        return term in text

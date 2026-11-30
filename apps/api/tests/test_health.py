@@ -41,3 +41,22 @@ def test_health_check_returns_503_when_database_is_unavailable():
     assert response.status_code == 503
     assert response.json()["status"] == "unavailable"
     assert response.json()["database"] == "unavailable"
+
+
+def test_cors_preflight_allows_no_cache_answer_requests_from_the_web_client():
+    with TestClient(create_app(database=ConnectedDatabase())) as client:
+        response = client.options(
+            "/api/answers",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "cache-control, content-type, pragma",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    allowed_headers = response.headers["access-control-allow-headers"].casefold()
+    assert "cache-control" in allowed_headers
+    assert "content-type" in allowed_headers
+    assert "pragma" in allowed_headers

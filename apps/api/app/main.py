@@ -38,7 +38,7 @@ def create_app(
         allow_origins=app_settings.api_cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-Request-ID"],
+        allow_headers=["Content-Type", "X-Request-ID", "Cache-Control", "Pragma"],
     )
     app.include_router(health_router)
     app.include_router(health_router, prefix="/api", include_in_schema=False)

@@ -83,10 +83,16 @@ function citationFromApi(result: ApiSearchResult): Citation {
 }
 
 export const httpEvidenceClient: EvidenceClient = {
-  async answer(query, filters): Promise<AnswerResponse> {
+  async answer(query, filters, signal): Promise<AnswerResponse> {
     const response = await fetch(`${apiBaseUrl}/api/answers`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      signal,
+      headers: {
+        'Cache-Control': 'no-cache, no-store, max-age=0',
+        'Content-Type': 'application/json',
+        Pragma: 'no-cache',
+      },
       body: JSON.stringify(apiAnswerPayload(query, filters)),
     })
     if (!response.ok) throw new Error('Evidence search failed')
@@ -101,19 +107,6 @@ export const httpEvidenceClient: EvidenceClient = {
       answer: payload.answer,
       claims: payload.claims.map((claim) => ({ text: claim.text, citationIds: claim.citation_ids })),
       citations,
-    }
-  },
-
-  async getCitation(citationId): Promise<CitationDetail> {
-    const response = await fetch(`${apiBaseUrl}/api/citations/${encodeURIComponent(citationId)}`)
-    if (!response.ok) throw new Error('Citation lookup failed')
-
-    const payload = await response.json() as ApiCitationResponse
-    return {
-      id: payload.citation_id,
-      text: payload.text,
-      sectionText: payload.section_text,
-      licenseNotice: payload.license_notice,
     }
   },
 }
