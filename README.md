@@ -38,35 +38,83 @@
 1. 使用本地固定 Revision 的 Qwen3.5 Tokenizer，对完整消息应用官方 Chat Template 计数。
 2. 在 Token 上限、固定安全 Buffer、Thinking Policy、冻结价格和预算预留全部通过后，才可调用 SiliconFlow。
 3. 通过 `GenerationValidator` 校验 JSON 结构、Citation allowlist、章节边界与医疗安全约束。
-4. 记录请求审计、Usage 与预算结算；证据不足、组件不可用或校验失败时返回受控拒答，不回退为编造答案。
+4. 记录请求审计、Usage 与预算结算；证据不足时返回 insufficient_evidence；组件不可用或生成校验失败时返回受控错误响应，不回退到无证据生成。
 
 生成路由复用 `EvidenceAnswerRequest` 作为输入；成功响应只呈现 `answered` 或 `insufficient_evidence` 状态、Claims 与 Limitations，不向浏览器暴露 Prompt、原始证据或思维链内容。
 
 ## 3. 系统架构图
 
 ```mermaid
-flowchart LR
-    UI[Vue 3 工作台]
-    UI --> D[POST /api/answers]
-    UI --> G[POST /api/answers/generate]
+flowchart TB
+    UI["Vue 3 工作台"]
 
-    D --> Shared[范围分类与证据检索<br/>去重、文档与章节筛选]
-    G --> Shared
-    Shared --> Evidence[(PostgreSQL + pgvector<br/>已发布证据)]
+    UI --> D["POST /api/answers"]
+    UI --> G["POST /api/answers/generate"]
 
-    Shared --> Composer[确定性证据摘要器<br/>Citation 校验]
-    Composer --> DResult[确定性回答与证据展示]
+    subgraph API["FastAPI 后端"]
+        direction TB
 
-    Shared --> Request[GenerationRequest<br/>仅含授权证据]
-    Request --> Tokenizer[Qwen3.5 本地 Tokenizer<br/>8 工件 SHA256 校验]
-    Tokenizer --> Budget[预算预留与 Dispatch]
-    Budget --> Provider[SiliconFlow Provider<br/>Thinking 固定关闭]
-    Provider --> Validator[GenerationValidator]
-    Validator --> GResult[AI 受控生成结果]
+        D --> DS["Deterministic Answer Service"]
 
-    D --> Audit[(PostgreSQL QueryAudit)]
-    G --> Audit
-    Budget --> Ledger[(PostgreSQL 预算账本<br/>GenerationCall)]
+        G --> GUARD["Generation Availability Guard"]
+        GUARD --> GS["Generation Answer Service"]
+
+        DS --> SCOPE["Scope Classification"]
+        GS --> SCOPE
+
+        SCOPE --> RETRIEVAL["Evidence Retrieval"]
+        RETRIEVAL --> FILTER["Evidence Filtering<br/>Deduplication / Version Conflict / Chapter Filtering"]
+
+        FILTER --> COMPOSER["Deterministic Answer Composer"]
+        COMPOSER --> CITATION["Citation Validation"]
+        CITATION --> D_RESULT["EvidenceAnswerResponse"]
+
+        FILTER --> REQUEST["GenerationRequest<br/>Authorized Evidence Only"]
+
+        subgraph GEN["Controlled Grounded Generation"]
+            direction TB
+
+            REQUEST --> ORCHESTRATOR["Generation Orchestrator"]
+
+            ORCHESTRATOR --> TOKENIZER["Qwen3.5 Local Tokenizer<br/>Official Chat Template / +32 Buffer"]
+
+            TOKENIZER --> BUDGET["Budget Control<br/>Token Limit / Pricing / Reservation"]
+
+            BUDGET --> PROVIDER["SiliconFlow Provider<br/>Thinking Disabled"]
+
+            PROVIDER --> VALIDATOR["GenerationValidator<br/>JSON / Citation / Chapter / Safety"]
+
+            VALIDATOR --> G_RESULT["GenerationResponse<br/>answered / insufficient_evidence"]
+
+            PROVIDER -.->|"Provider Response / Usage / Request ID"| ORCHESTRATOR
+        end
+    end
+
+    subgraph DB["PostgreSQL + pgvector"]
+        EVIDENCE[("Published OpenFDA Evidence<br/>Chunks / Source Versions")]
+        AUDIT[("QueryAudit")]
+        LEDGER[("GenerationCall + Budget Ledger<br/>Reservation / Dispatch / Settlement")]
+    end
+
+    EVIDENCE --> RETRIEVAL
+
+    DS -.-> AUDIT
+    GS -.-> AUDIT
+
+    ORCHESTRATOR -.->|"Reservation / Dispatch / Settlement"| LEDGER
+
+    D_RESULT --> UI
+    G_RESULT --> UI
+
+    SCOPE -.-> OUT_SCOPE["Out of Scope"]
+    FILTER -.-> NO_EVIDENCE["Insufficient Evidence"]
+    BUDGET -.-> REJECT["Budget / Token Rejection"]
+    VALIDATOR -.-> INVALID["Validation Failure"]
+
+    OUT_SCOPE --> UI
+    NO_EVIDENCE --> UI
+    REJECT --> UI
+    INVALID --> UI
 ```
 
 图中两条路由共用范围分类、检索、去重和章节筛选；确定性路径与生成路径保持独立，后者增加离线分词、预算、Provider 与输出校验关卡。
@@ -109,7 +157,11 @@ flowchart LR
 在 PowerShell 中从仓库根目录执行：
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .\.env)) {
+    Copy-Item .\.env.example .\.env
+} else {
+    Write-Host ".env 已存在，保留现有配置。"
+}
 docker compose up -d --build
 ```
 
@@ -135,11 +187,15 @@ GENERATION_TOKENIZER_ARTIFACT_HOST_DIR=<本地已批准的 Qwen3.5 八工件目�
 随后重建相关容器：
 
 ```powershell
-docker compose up -d --build --force-recreate
+docker compose up -d --build --force-recreate api
 ```
+
+Docker Compose 环境变量插值存在优先级，当前 PowerShell 会话中的同名环境变量可能覆盖 .env。如需使用 .env 中的配置，应先检查并清除不需要的会话级变量。
 
 `GENERATION_API_KEY` 不应提交到仓库，也不应与 Embedding 密钥复用。Compose 会把本地分词器目录以只读方式挂载到 API 容器；Generation 开启时必须具备完整、已校验的本地 Tokenizer 工件，运行时不会自动下载。
 
 若本地工件缺失、校验失败或 Generation 初始化失败，应用仍会启动，确定性证据摘要保持可用，而生成路由会返回受控不可用状态。
 
 当前受控资料为英文 OpenFDA 标签，体验时建议使用内置演示场景或英文关键词；未命中原文将触发受控拒答。
+
+本项目 Docker Compose 配置用于本地开发和演示，不应直接作为公网生产部署配置。部署到其他网络环境前，应限制服务端口暴露范围、更换默认凭据，并配置 API 身份认证及访问频率限制。
