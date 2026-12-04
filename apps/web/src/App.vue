@@ -25,10 +25,10 @@ const answerMode = ref<AnswerMode>('deterministic')
 const generationResult = ref<GenerationResponse | null>(null)
 const isGenerating = ref(false)
 const generationError = ref<string | null>(null)
+const submittedQuery = ref('')
 const serviceStatus = ref<'checking' | 'connected' | 'unavailable'>('checking')
 const activeRequest = ref<AbortController | null>(null)
 const activeGenerationRequest = ref<AbortController | null>(null)
-let scheduledSearch = false
 const selectedPilot = ref('arthrotec')
 const pilotRecords = [
   { id: 'arthrotec', title: 'ARTHROTEC', version: '38-20250814', effectiveDate: '2025-08-14' },
@@ -94,6 +94,8 @@ async function submitSearch() {
   activeRequest.value = request
   isSearching.value = true
   searchError.value = null
+  result.value = null
+  submittedQuery.value = query.value.trim()
   try {
     result.value = await httpEvidenceClient.answer(query.value, filters.value, request.signal)
   } catch (error) {
@@ -116,6 +118,7 @@ async function submitGeneration() {
   isGenerating.value = true
   generationError.value = null
   generationResult.value = null
+  submittedQuery.value = query.value.trim()
   try {
     generationResult.value = await httpGenerationClient.generate(query.value, filters.value, request.signal)
   } catch (error) {
@@ -146,32 +149,20 @@ async function submitCurrentMode() {
   await submitSearch()
 }
 
-function scheduleSearch() {
-  if (answerMode.value !== 'deterministic') return
-  if (scheduledSearch) return
-  scheduledSearch = true
-  queueMicrotask(() => {
-    scheduledSearch = false
-    void submitSearch()
-  })
-}
-
 function loadScenario(scenarioQuery: string) {
   query.value = scenarioQuery
+  syncPilotWithQuery(scenarioQuery)
+  void submitCurrentMode()
 }
 
 watch(query, (value) => {
   syncPilotWithQuery(value)
-  scheduleSearch()
 })
 watch(selectedPilot, () => {
   const record = selectedRecord()
   if (!query.value.toLocaleLowerCase().includes(record.title.toLocaleLowerCase())) query.value = `${record.title} `
   applyPilotRecord()
-  scheduleSearch()
 })
-
-watch(filters, scheduleSearch, { deep: true })
 
 watch(answerMode, () => {
   activeRequest.value?.abort()
@@ -180,6 +171,7 @@ watch(answerMode, () => {
   generationResult.value = null
   searchError.value = null
   generationError.value = null
+  submittedQuery.value = ''
 })
 
 onMounted(async () => {
@@ -273,7 +265,7 @@ onMounted(async () => {
       <section v-if="answerMode === 'deterministic' && searchError" class="results service-error" aria-live="polite" aria-label="服务错误">
         <div class="result-heading">
           <div>
-            <p class="result-query">{{ query }}</p>
+            <p class="result-query">{{ submittedQuery }}</p>
             <h2>暂时无法核对</h2>
           </div>
           <span class="status service-unavailable">服务不可用</span>
@@ -287,7 +279,7 @@ onMounted(async () => {
       <section v-else-if="answerMode === 'deterministic' && result" class="results" aria-live="polite" aria-label="核对结果">
         <div class="result-heading">
           <div>
-            <p class="result-query">{{ result.query }}</p>
+            <p class="result-query">{{ submittedQuery }}</p>
             <h2>核对结果</h2>
           </div>
           <span class="status" :class="result.status">{{ statusLabel }}</span>
@@ -333,7 +325,7 @@ onMounted(async () => {
       <section v-else-if="answerMode === 'generation' && generationError" class="results service-error" aria-live="polite" aria-label="生成服务错误">
         <div class="result-heading">
           <div>
-            <p class="result-query">{{ query }}</p>
+            <p class="result-query">{{ submittedQuery }}</p>
             <h2>AI 受控生成暂不可用</h2>
           </div>
           <span class="status service-unavailable">服务不可用</span>
@@ -346,7 +338,7 @@ onMounted(async () => {
       <section v-else-if="answerMode === 'generation' && generationResult" class="results generation-result" aria-live="polite" aria-label="AI 受控生成结果">
         <div class="result-heading">
           <div>
-            <p class="result-query">{{ query }}</p>
+            <p class="result-query">{{ submittedQuery }}</p>
             <h2>AI 受控生成结果</h2>
           </div>
           <span class="status" :class="generationResult.status">

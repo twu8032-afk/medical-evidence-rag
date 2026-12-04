@@ -125,12 +125,22 @@ describe('App', () => {
     expect(wrapper.text()).toContain('不表示医学上不存在相关信息')
   })
 
-  it('links every controlled-drug selection to its version and effective-date filters', async () => {
+  it('does not request while deterministic inputs and filters change, then submits their current values once', async () => {
     const wrapper = mount(App)
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await wrapper.get('input[name="query"]').setValue('PACLITAXEL dosage and administration')
     await wrapper.findAll('select')[0].setValue('drug_label')
     await wrapper.get('select[name="controlled-drug"]').setValue('paclitaxel')
     await flushPromises()
 
+    expect(fetch).not.toHaveBeenCalled()
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
       body: expect.stringContaining('"document_type":"drug_label"'),
     }))
@@ -140,6 +150,13 @@ describe('App', () => {
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
       body: expect.stringContaining('"effective_date":"2023-05-01"'),
     }))
+    expect(wrapper.get('.result-query').text()).toBe('PACLITAXEL dosage and administration')
+
+    vi.mocked(fetch).mockClear()
+    await wrapper.get('input[name="query"]').setValue('PACLITAXEL warnings')
+    await flushPromises()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(wrapper.get('.result-query').text()).toBe('PACLITAXEL dosage and administration')
   })
 
   it('keeps vector and hybrid strategies out of the ordinary user interface', async () => {
@@ -224,6 +241,48 @@ describe('App', () => {
     expect(wrapper.text()).toContain('CIT-OPENFDA-ARTHROTEC-C001')
     expect(wrapper.text()).toContain('仅依据本次检索到的受控资料生成。')
     expect(wrapper.find('.evidence-list').exists()).toBe(false)
+  })
+
+  it('does not request while generation inputs and filters change or replace the submitted query', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await generateFor(wrapper, 'ARTHROTEC boxed warning')
+    expect(wrapper.get('.result-query').text()).toBe('ARTHROTEC boxed warning')
+    vi.mocked(fetch).mockClear()
+
+    await wrapper.get('input[name="query"]').setValue('Bupropion contraindications')
+    await wrapper.findAll('select')[0].setValue('drug_label')
+    await wrapper.get('select[name="controlled-drug"]').setValue('bupropion')
+    await flushPromises()
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(wrapper.get('.result-query').text()).toBe('ARTHROTEC boxed warning')
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers/generate', expect.objectContaining({
+      body: expect.stringContaining('"query":"Bupropion contraindications"'),
+    }))
+    expect(wrapper.get('.result-query').text()).toBe('Bupropion contraindications')
+  })
+
+  it('submits a demo scenario once through the selected mode', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await wrapper.findAll('.scenarios button')[1].trigger('click')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({
+      body: expect.stringContaining('"query":"PACLITAXEL dosage and administration"'),
+    }))
+    expect(wrapper.get('.result-query').text()).toBe('PACLITAXEL dosage and administration')
   })
 
   it('renders generation insufficient evidence without presenting it as an answer', async () => {
