@@ -39,13 +39,23 @@ const searchPayload: {
   }],
 }
 
-function mockFetch(searchResponse = searchPayload) {
+const generationPayload = {
+  status: 'answered' as const,
+  claims: [{
+    text: 'ARTHROTEC 标签包含妊娠期禁用及严重风险提示。',
+    citation_ids: ['CIT-OPENFDA-ARTHROTEC-C001'],
+  }],
+  limitations: ['仅依据本次检索到的受控资料生成。'],
+}
+
+function mockFetch(searchResponse = searchPayload, generationResponse: unknown = generationPayload) {
   vi.stubGlobal('fetch', vi.fn((input: string) => {
     if (input.endsWith('/api/health')) {
       return Promise.resolve(new Response(JSON.stringify({
         status: 'ok', service: 'api', request_id: 'test-request', database: 'connected',
       })))
     }
+    if (input.endsWith('/api/answers/generate')) return Promise.resolve(new Response(JSON.stringify(generationResponse)))
     if (input.endsWith('/api/answers')) return Promise.resolve(new Response(JSON.stringify(searchResponse)))
     if (input.includes('/api/citations/')) {
       return Promise.resolve(new Response(JSON.stringify({
@@ -60,6 +70,13 @@ function mockFetch(searchResponse = searchPayload) {
 }
 
 async function searchFor(wrapper: ReturnType<typeof mount>, query: string) {
+  await wrapper.get('input[name="query"]').setValue(query)
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+}
+
+async function generateFor(wrapper: ReturnType<typeof mount>, query: string) {
+  await wrapper.findAll('.mode-button')[1].trigger('click')
   await wrapper.get('input[name="query"]').setValue(query)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
@@ -86,6 +103,7 @@ describe('App', () => {
     expect(wrapper.text()).toContain('38-20250814')
     expect(wrapper.text()).toContain('Boxed warning，页码未标注')
     expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers', expect.objectContaining({ method: 'POST' }))
+    expect(fetch).not.toHaveBeenCalledWith('http://localhost:8000/api/answers/generate', expect.anything())
     expect(wrapper.text()).toContain('标签黑框警告指出')
     expect(wrapper.text()).toContain('核对结论')
 
@@ -183,5 +201,124 @@ describe('App', () => {
     expect(wrapper.text()).toContain('服务不可用')
     expect(wrapper.text()).toContain('不会把服务失败伪装成“证据不足”')
     expect(wrapper.find('.status.insufficient_evidence').exists()).toBe(false)
+  })
+
+  it('sends a separate generation request with the existing answer request payload', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await generateFor(wrapper, 'ARTHROTEC boxed warning')
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers/generate', expect.objectContaining({
+      method: 'POST',
+      body: expect.stringContaining('"query":"ARTHROTEC boxed warning"'),
+    }))
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8000/api/answers/generate', expect.objectContaining({
+      body: expect.stringContaining('"strategy":"keyword"'),
+    }))
+    expect(wrapper.text()).toContain('AI 受控生成结果')
+    expect(wrapper.text()).toContain('已生成受控结论')
+    expect(wrapper.text()).toContain('ARTHROTEC 标签包含妊娠期禁用及严重风险提示。')
+    expect(wrapper.text()).toContain('CIT-OPENFDA-ARTHROTEC-C001')
+    expect(wrapper.text()).toContain('仅依据本次检索到的受控资料生成。')
+    expect(wrapper.find('.evidence-list').exists()).toBe(false)
+  })
+
+  it('renders generation insufficient evidence without presenting it as an answer', async () => {
+    mockFetch(searchPayload, {
+      status: 'insufficient_evidence', claims: [], limitations: ['本次已授权证据不足。'],
+    })
+    const wrapper = mount(App)
+
+    await generateFor(wrapper, '当前资料是否包含该问题？')
+
+    expect(wrapper.text()).toContain('AI 受控生成结果')
+    expect(wrapper.text()).toContain('证据不足')
+    expect(wrapper.text()).toContain('本次已授权证据不足。')
+    expect(wrapper.find('[aria-label="AI 受控生成结论"]').exists()).toBe(false)
+  })
+
+  it('maps generation_unavailable from a 503 detail code', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      if (input.endsWith('/api/health')) return Promise.resolve(new Response(JSON.stringify({ status: 'ok', database: 'connected' })))
+      if (input.endsWith('/api/answers/generate')) {
+        return Promise.resolve(new Response(JSON.stringify({
+          detail: { code: 'generation_unavailable', message: 'Generation is unavailable.' },
+        }), { status: 503 }))
+      }
+      if (input.endsWith('/api/answers')) return Promise.resolve(new Response(JSON.stringify(searchPayload)))
+      return Promise.reject(new Error(`Unexpected request: ${input}`))
+    }))
+    const wrapper = mount(App)
+
+    await generateFor(wrapper, 'ARTHROTEC boxed warning')
+
+    expect(wrapper.text()).toContain('生成功能当前未开启')
+    expect(wrapper.find('.generation-result').exists()).toBe(false)
+    expect(wrapper.find('.status.insufficient_evidence').exists()).toBe(false)
+  })
+
+  it('uses a controlled degradation message for other generation 503 failures', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      if (input.endsWith('/api/health')) return Promise.resolve(new Response(JSON.stringify({ status: 'ok', database: 'connected' })))
+      if (input.endsWith('/api/answers/generate')) {
+        return Promise.resolve(new Response(JSON.stringify({
+          detail: { code: 'generation_usage_incomplete', message: 'Generation could not produce a verified response.' },
+        }), { status: 503 }))
+      }
+      if (input.endsWith('/api/answers')) return Promise.resolve(new Response(JSON.stringify(searchPayload)))
+      return Promise.reject(new Error(`Unexpected request: ${input}`))
+    }))
+    const wrapper = mount(App)
+
+    await generateFor(wrapper, 'ARTHROTEC boxed warning')
+
+    expect(wrapper.text()).toContain('AI 受控生成功能暂不可用，本次未生成结果。')
+    expect(wrapper.find('.generation-result').exists()).toBe(false)
+    expect(wrapper.find('.status.insufficient_evidence').exists()).toBe(false)
+  })
+
+  it('renders a separate network failure message for generation', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      if (input.endsWith('/api/health')) return Promise.resolve(new Response(JSON.stringify({ status: 'ok', database: 'connected' })))
+      if (input.endsWith('/api/answers/generate')) return Promise.reject(new TypeError('Failed to fetch'))
+      if (input.endsWith('/api/answers')) return Promise.resolve(new Response(JSON.stringify(searchPayload)))
+      return Promise.reject(new Error(`Unexpected request: ${input}`))
+    }))
+    const wrapper = mount(App)
+
+    await generateFor(wrapper, 'ARTHROTEC boxed warning')
+
+    expect(wrapper.text()).toContain('网络连接异常，AI 受控生成请求未完成。')
+  })
+
+  it('disables and ignores repeated generation submission while a request is pending', async () => {
+    let resolveGeneration: ((response: Response) => void) | undefined
+    vi.stubGlobal('fetch', vi.fn((input: string) => {
+      if (input.endsWith('/api/health')) return Promise.resolve(new Response(JSON.stringify({ status: 'ok', database: 'connected' })))
+      if (input.endsWith('/api/answers/generate')) {
+        return new Promise<Response>((resolve) => {
+          resolveGeneration = resolve
+        })
+      }
+      if (input.endsWith('/api/answers')) return Promise.resolve(new Response(JSON.stringify(searchPayload)))
+      return Promise.reject(new Error(`Unexpected request: ${input}`))
+    }))
+    const wrapper = mount(App)
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+    await wrapper.findAll('.mode-button')[1].trigger('click')
+
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+
+    resolveGeneration?.(new Response(JSON.stringify(generationPayload)))
+    await flushPromises()
+    expect(wrapper.text()).toContain('AI 受控生成结果')
   })
 })

@@ -3,8 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import EvidenceCard from './components/EvidenceCard.vue'
 import type { AnswerResponse, SearchFilters } from './api/evidence'
+import type { GenerationResponse } from './api/generation'
+import { GenerationApiError, httpGenerationClient } from './api/generation'
 import { getHealthStatus } from './api/health'
 import { httpEvidenceClient } from './api/httpEvidenceClient'
+
+type AnswerMode = 'deterministic' | 'generation'
 
 const query = ref('ARTHROTEC boxed warning')
 const filters = ref<SearchFilters>({
@@ -17,8 +21,13 @@ const filters = ref<SearchFilters>({
 const result = ref<AnswerResponse | null>(null)
 const isSearching = ref(false)
 const searchError = ref<string | null>(null)
+const answerMode = ref<AnswerMode>('deterministic')
+const generationResult = ref<GenerationResponse | null>(null)
+const isGenerating = ref(false)
+const generationError = ref<string | null>(null)
 const serviceStatus = ref<'checking' | 'connected' | 'unavailable'>('checking')
 const activeRequest = ref<AbortController | null>(null)
+const activeGenerationRequest = ref<AbortController | null>(null)
 let scheduledSearch = false
 const selectedPilot = ref('arthrotec')
 const pilotRecords = [
@@ -76,7 +85,7 @@ const evidenceGroups = computed(() => {
 })
 
 async function submitSearch() {
-  if (!query.value.trim()) {
+  if (answerMode.value !== 'deterministic' || !query.value.trim()) {
     return
   }
 
@@ -99,7 +108,46 @@ async function submitSearch() {
   }
 }
 
+async function submitGeneration() {
+  if (!query.value.trim() || isGenerating.value) return
+
+  const request = new AbortController()
+  activeGenerationRequest.value = request
+  isGenerating.value = true
+  generationError.value = null
+  generationResult.value = null
+  try {
+    generationResult.value = await httpGenerationClient.generate(query.value, filters.value, request.signal)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return
+    generationResult.value = null
+    if (error instanceof GenerationApiError) {
+      generationError.value = error.code === 'generation_unavailable'
+        ? '生成功能当前未开启'
+        : error.status === 503
+          ? 'AI 受控生成功能暂不可用，本次未生成结果。'
+          : 'AI 受控生成请求未完成。'
+    } else {
+      generationError.value = '网络连接异常，AI 受控生成请求未完成。'
+    }
+  } finally {
+    if (activeGenerationRequest.value === request) {
+      activeGenerationRequest.value = null
+      isGenerating.value = false
+    }
+  }
+}
+
+async function submitCurrentMode() {
+  if (answerMode.value === 'generation') {
+    await submitGeneration()
+    return
+  }
+  await submitSearch()
+}
+
 function scheduleSearch() {
+  if (answerMode.value !== 'deterministic') return
   if (scheduledSearch) return
   scheduledSearch = true
   queueMicrotask(() => {
@@ -124,6 +172,15 @@ watch(selectedPilot, () => {
 })
 
 watch(filters, scheduleSearch, { deep: true })
+
+watch(answerMode, () => {
+  activeRequest.value?.abort()
+  activeGenerationRequest.value?.abort()
+  result.value = null
+  generationResult.value = null
+  searchError.value = null
+  generationError.value = null
+})
 
 onMounted(async () => {
   applyPilotRecord()
@@ -152,12 +209,30 @@ onMounted(async () => {
     </header>
 
     <section class="workspace" aria-label="资料检索">
-      <form class="query-panel" @submit.prevent="submitSearch">
+      <form class="query-panel" @submit.prevent="submitCurrentMode">
         <label for="query">核对问题</label>
+        <div class="mode-switch" role="group" aria-label="结果模式">
+          <button
+            type="button"
+            class="mode-button"
+            :class="{ active: answerMode === 'deterministic' }"
+            :aria-pressed="answerMode === 'deterministic'"
+            :disabled="isSearching || isGenerating"
+            @click="answerMode = 'deterministic'"
+          >确定性证据摘要</button>
+          <button
+            type="button"
+            class="mode-button"
+            :class="{ active: answerMode === 'generation' }"
+            :aria-pressed="answerMode === 'generation'"
+            :disabled="isSearching || isGenerating"
+            @click="answerMode = 'generation'"
+          >AI 受控生成</button>
+        </div>
         <div class="query-row">
           <input id="query" v-model="query" name="query" autocomplete="off" placeholder="输入药品名称或标签章节关键词" />
-          <button type="submit" :disabled="isSearching || !query.trim()">
-            {{ isSearching ? '核对中...' : '核对资料' }}
+          <button type="submit" :disabled="isSearching || isGenerating || !query.trim()">
+            {{ isSearching ? '核对中...' : isGenerating ? '生成中...' : answerMode === 'generation' ? '生成回答' : '核对资料' }}
           </button>
         </div>
 
@@ -195,7 +270,7 @@ onMounted(async () => {
         </div>
       </form>
 
-      <section v-if="searchError" class="results service-error" aria-live="polite" aria-label="服务错误">
+      <section v-if="answerMode === 'deterministic' && searchError" class="results service-error" aria-live="polite" aria-label="服务错误">
         <div class="result-heading">
           <div>
             <p class="result-query">{{ query }}</p>
@@ -209,7 +284,7 @@ onMounted(async () => {
         </section>
       </section>
 
-      <section v-else-if="result" class="results" aria-live="polite" aria-label="核对结果">
+      <section v-else-if="answerMode === 'deterministic' && result" class="results" aria-live="polite" aria-label="核对结果">
         <div class="result-heading">
           <div>
             <p class="result-query">{{ result.query }}</p>
@@ -252,6 +327,52 @@ onMounted(async () => {
               :citation="citation"
             />
           </section>
+        </section>
+      </section>
+
+      <section v-else-if="answerMode === 'generation' && generationError" class="results service-error" aria-live="polite" aria-label="生成服务错误">
+        <div class="result-heading">
+          <div>
+            <p class="result-query">{{ query }}</p>
+            <h2>AI 受控生成暂不可用</h2>
+          </div>
+          <span class="status service-unavailable">服务不可用</span>
+        </div>
+        <section class="answer" aria-label="生成服务错误详情">
+          <p>{{ generationError }}</p>
+        </section>
+      </section>
+
+      <section v-else-if="answerMode === 'generation' && generationResult" class="results generation-result" aria-live="polite" aria-label="AI 受控生成结果">
+        <div class="result-heading">
+          <div>
+            <p class="result-query">{{ query }}</p>
+            <h2>AI 受控生成结果</h2>
+          </div>
+          <span class="status" :class="generationResult.status">
+            {{ generationResult.status === 'answered' ? '已生成受控结论' : '证据不足' }}
+          </span>
+        </div>
+
+        <section class="answer" :class="generationResult.status" aria-label="生成状态">
+          <p>{{ generationResult.status === 'answered' ? '以下内容由受控生成链路依据本次已授权证据生成。' : '当前证据不足以生成可验证结论。' }}</p>
+        </section>
+
+        <section v-if="generationResult.status === 'answered'" class="answer-summary" aria-label="AI 受控生成结论">
+          <p class="section-label">受控生成结论</p>
+          <ul>
+            <li v-for="claim in generationResult.claims" :key="claim.text">
+              <span>{{ claim.text }}</span>
+              <span v-for="citationId in claim.citationIds" :key="citationId" class="claim-citation">{{ citationId }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section v-if="generationResult.limitations.length" class="generation-limitations" aria-label="生成限制">
+          <p class="section-label">限制</p>
+          <ul>
+            <li v-for="limitation in generationResult.limitations" :key="limitation">{{ limitation }}</li>
+          </ul>
         </section>
       </section>
 
