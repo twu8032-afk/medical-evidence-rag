@@ -1,157 +1,145 @@
-# Medical Evidence Retrieval Assistant
+# medical-evidence-rag
 
-Job-portfolio v1 is a traceable OpenFDA drug-label verification workbench for healthcare professionals. It demonstrates a bounded, non-clinical evidence-review workflow over five authorized OpenFDA records and 264 chunks: keyword retrieval, source citations, version/effective-date metadata, controlled insufficient-evidence responses, out-of-scope refusal, and explicit service-failure handling.
+## 1. 项目介绍
 
-This is not a clinical decision engine, medical advice service, or complete drug knowledge base. The current user-facing default is `keyword`. Vector and RRF remain internal evaluation strategies because the retrieval quality gate is `FAIL / HOLD`; they are not exposed as ordinary frontend controls. The demo does not expand beyond the five-record pilot, import the remaining OpenFDA archives, or claim clinical validation.
+`medical-evidence-rag` 是一个基于 OpenFDA 药品说明书的证据检索与受控生成助手，用于展示医疗资料核对场景中的可追溯 RAG 工程实践。
 
-## Traceable Evidence Schema
+- 技术栈：Python、FastAPI、Vue 3、TypeScript、PostgreSQL、pgvector、SQLAlchemy、Docker Compose。
+- 当前受控资料范围：5 条已授权 OpenFDA 药品说明书记录，共 264 个可追溯 Chunks。
+- 当前展示药品：ARTHROTEC、bupropion、PACLITAXEL、Bleomycin、Amikacin Sulfate。
+- 每段证据保留来源、版本、章节、有效日期与 `citation_id`，检索结果仅面向已发布资料。
+- 项目不是临床验证系统，不提供诊断、处方、个体化剂量或治疗决策建议。
 
-The database now reserves an auditable evidence chain:
+资料使用范围以受控试点清单为准，不批量扩展 OpenFDA 快照，不把未授权资料送入生成上下文。前端默认使用可观察的关键词检索策略，生成只消费当前请求筛选后的证据。
+
+项目的重点是工程边界而非医疗结论：来源版本可追溯、失败路径可解释、外部调用可审计，并在证据不足时明确停止回答。
+
+## 2. 核心功能
+
+### 确定性证据摘要
+
+`POST /api/answers`
+
+这条默认路径不调用生成模型，输出由确定性证据摘要器构造：
+
+1. 先进行范围安全分类，拦截个体化诊疗、处方、紧急分诊等越界请求。
+2. 对已发布 OpenFDA 资料进行证据检索，并按文档、版本与章节意图去重、筛选。
+3. 对每条展示 Claim 的 Citation 做当前检索结果成员校验。
+4. 返回确定性证据摘要、可展开的来源上下文，或 `insufficient_evidence`、`out_of_scope` 等受控状态。
+
+确定性路径的回答与生成路径使用独立响应类型，保留既有 `POST /api/answers` 行为和前端兼容性。
+
+### AI 受控生成
+
+`POST /api/answers/generate`
+
+生成路径复用前述安全分类与 RAG 检索链，只将筛选后的授权证据传入生成器：
+
+1. 使用本地固定 Revision 的 Qwen3.5 Tokenizer，对完整消息应用官方 Chat Template 计数。
+2. 在 Token 上限、固定安全 Buffer、Thinking Policy、冻结价格和预算预留全部通过后，才可调用 SiliconFlow。
+3. 通过 `GenerationValidator` 校验 JSON 结构、Citation allowlist、章节边界与医疗安全约束。
+4. 记录请求审计、Usage 与预算结算；证据不足、组件不可用或校验失败时返回受控拒答，不回退为编造答案。
+
+生成路由复用 `EvidenceAnswerRequest` 作为输入；成功响应只呈现 `answered` 或 `insufficient_evidence` 状态、Claims 与 Limitations，不向浏览器暴露 Prompt、原始证据或思维链内容。
+
+## 3. 系统架构图
+
+```mermaid
+flowchart LR
+    UI[Vue 3 工作台]
+    UI --> D[POST /api/answers]
+    UI --> G[POST /api/answers/generate]
+
+    D --> Shared[范围分类与证据检索<br/>去重、文档与章节筛选]
+    G --> Shared
+    Shared --> Evidence[(PostgreSQL + pgvector<br/>已发布证据)]
+
+    Shared --> Composer[确定性证据摘要器<br/>Citation 校验]
+    Composer --> DResult[确定性回答与证据展示]
+
+    Shared --> Request[GenerationRequest<br/>仅含授权证据]
+    Request --> Tokenizer[Qwen3.5 本地 Tokenizer<br/>8 工件 SHA256 校验]
+    Tokenizer --> Budget[预算预留与 Dispatch]
+    Budget --> Provider[SiliconFlow Provider<br/>Thinking 固定关闭]
+    Provider --> Validator[GenerationValidator]
+    Validator --> GResult[AI 受控生成结果]
+
+    D --> Audit[(PostgreSQL QueryAudit)]
+    G --> Audit
+    Budget --> Ledger[(PostgreSQL 预算账本<br/>GenerationCall)]
+```
+
+图中两条路由共用范围分类、检索、去重和章节筛选；确定性路径与生成路径保持独立，后者增加离线分词、预算、Provider 与输出校验关卡。
+
+`QueryAudit` 为一次用户请求建立审计关联；Generation 的 Reservation、Dispatch、Settlement 由 `GenerationCall` 与预算账本闭环记录。生成组件仅在开关、独立密钥和本地工件均通过检查时装配。
+
+## 4. 工程亮点与实测数据
+
+- 离线 Tokenizer 在调用前完成固定 Revision、8 个工件 SHA256 与 Chat Template 校验；Thinking 在生产请求中强制关闭。
+- PostgreSQL 事务内完成预算预留与结算；无法确认账单时保留 `billing_unknown`，等待人工对账而非错误释放预算。
+- Claim Citation 必须来自当前检索证据 allowlist，并受章节意图约束；证据不足或校验失败时受控拒答。
+- 请求审计保留必要的关联标识和数值 Usage；不持久化 Prompt、原文证据、回答正文或 `reasoning_content`。
+- Generation 默认不可用且 fail-closed；初始化或工件校验失败时，生成路由返回受控 503，不影响确定性路径。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| OpenFDA 受控记录 | 5 条 |
+| 可追溯 Chunks | 264 |
+| Qwen3.5 Tokenizer | 固定 Revision，本地 8 工件校验 |
+| 输入 Token 上限 | 8000，附加 32 Buffer |
+| Thinking | 固定关闭 |
+| 最大输出 | 1000 Tokens |
+| 单次预算上限 | 5000 micro USD |
+| PostgreSQL 预算事务测试 | 27 passed |
+| API 真实落库集成测试 | 1 passed |
+| Generation 后端与路由定向测试 | 76 passed |
+| Vue 3 前端交互与降级测试 | 16 passed |
+| 真实模型请求 | 5 次 |
+| JSON Validator | 5/5 通过 |
+| answered + Citation | 3/5 |
+
+五次受控真实模型请求中，3 条返回 `answered` 且 Citation 校验通过，2 条返回合法的 `insufficient_evidence`。五次服务端 `prompt_tokens` 相对本地计数的差异均为 `+2`。
+
+五次本地预算结算合计为 `2911 micro USD`（`$0.002911`）。该金额按服务端 Usage 与冻结 `PricingSnapshot` 计算，是本地结算结果，未通过官方账单 API 做独立核验。
+
+## 5. 快速启动
+
+### 默认确定性证据摘要
+
+在 PowerShell 中从仓库根目录执行：
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+```
+
+Compose 中 API 会在启动前执行 Alembic 迁移。启动后访问：
+
+- 前端工作台：`http://localhost:5173`
+- FastAPI 文档：`http://localhost:8000/docs`
+
+默认配置为 `GENERATION_ENABLED=false`，因此只有确定性证据摘要可用，生成组件不会初始化。
+
+若只体验默认路径，无需提供 Generation API Key 或本地 Qwen3.5 工件目录。
+
+### 受控启用 Generation
+
+仅在完成本地工件与调用授权检查后，于本机 `.env` 设置独立的 Generation 配置：
 
 ```text
-SourceDocument -> DocumentVersion -> Section -> Chunk -> citation_id
+GENERATION_ENABLED=true
+GENERATION_API_KEY=<独立的 Generation API Key>
+GENERATION_TOKENIZER_ARTIFACT_HOST_DIR=<本地已批准的 Qwen3.5 八工件目录>
 ```
 
-`source_documents` represents the stable source identity. Each newly obtained source file is a separate append-only `document_versions` record; historical versions are never silently replaced. `sections` preserve the document structure, and immutable `chunks` carry globally unique `citation_id` values for retrieval and audit. A database composite foreign key prevents a chunk from being attached to a section from another document version.
-
-`index_versions`, `index_document_versions`, `chunk_embeddings`, `ingestion_jobs`, `evaluation_cases`, and `query_audits` provide ingestion, index publication, evaluation, and query traceability. A vector index freezes its published document-version membership and stores each embedding with its input hash, provider request identifier, latency, and token usage. Published index versions and their snapshot records are database-immutable. Search only considers published document versions and records every request, including insufficient-evidence results, in `query_audits`.
-
-Deterministic, fictional Markdown source fixtures remain in `apps/api/fixtures/alpanin/` for isolated regression tests. The portfolio demo itself uses the controlled OpenFDA pilot already present in the local database; the fictional fixtures are not presented as real medical evidence in the UI.
-
-## Traceable Markdown Import
-
-The first executable ingestion path accepts only controlled fixture Markdown files. It calculates the source SHA-256, rejects duplicate content for the same source, parses explicit page markers and heading structure, and creates one immutable document version, section set, chunk set, ingestion audit record, and keyword-baseline index version in a database transaction. A failed parse leaves the source evidence tables unchanged while retaining a failed ingestion record with an error code.
-
-Use the API to import the fictional fixture:
+随后重建相关容器：
 
 ```powershell
-$body = @{
-  source_file_path = "alpanin/2024.03.md"
-  title = "阿尔法宁片说明书（虚构演示资料）"
-  organization = "示例药品资料中心"
-  document_type = "drug_label"
-  source_url = "https://example.invalid/documents/alpanin"
-  license_notice = "虚构演示资料，仅用于自动化测试和产品演示。"
-  version_label = "2024.03"
-  effective_date = "2024-03-01"
-  language = "zh-CN"
-} | ConvertTo-Json
-Invoke-RestMethod http://localhost:8000/api/documents -Method Post -ContentType "application/json" -Body $body
+docker compose up -d --build --force-recreate
 ```
 
-Then query the returned task through `GET /api/ingestions/{ingestion_id}`. This is intentionally a synchronous, fixture-only API for the first closed loop. File uploads, PDF/OCR parsing, external model calls, and background workers remain outside this stage.
+`GENERATION_API_KEY` 不应提交到仓库，也不应与 Embedding 密钥复用。Compose 会把本地分词器目录以只读方式挂载到 API 容器；Generation 开启时必须具备完整、已校验的本地 Tokenizer 工件，运行时不会自动下载。
 
-## Evidence Retrieval
+若本地工件缺失、校验失败或 Generation 初始化失败，应用仍会启动，确定性证据摘要保持可用，而生成路由会返回受控不可用状态。
 
-After importing published sources, retrieve the matching original text through `GET /api/evidence/search`. It accepts `query` plus optional `document_type`, `organization`, `version`, `effective_date`, and `limit` (1-20) filters. The default `strategy=keyword` first filters rows in PostgreSQL, then ranks candidate chunks using observable keyword matches. `strategy=vector` uses a complete published vector-index snapshot, embeds the query with the exact provider/model/dimension configuration recorded for that snapshot, applies the same metadata filters, and ranks the remaining chunks by exact cosine distance. An optional `index_version_id` selects one specific published snapshot. Both modes return scores, source metadata, and the exact citation ID; neither generates a medical conclusion.
-
-Use `GET /api/citations/{citation_id}` to retrieve the cited chunk, its section context, document version, effective date, page range, source URL, and license notice. The Vue workbench calls these endpoints directly and only lets users expand context that belongs to a published source.
-
-The retrieval paths are intentionally limited: this is not a clinical decision engine. The vector path uses exact cosine ranking only. The configured 4096-dimensional representation cannot use a standard pgvector HNSW index, so the service does not claim ANN performance. PDF/OCR ingestion, production source acquisition, and real-file uploads remain outside this MVP closed loop.
-
-## Constrained Evidence Answers
-
-`POST /api/answers` is the MVP's controlled question-answering path. It screens individualized dosing, prescribing, treatment decisions, diagnosis, and emergency triage before retrieval; these requests return `out_of_scope` without retrieving evidence. For in-scope questions, the service retrieves only published evidence, creates a deterministic source-checking summary from the selected excerpts, and validates that every displayed claim cites an ID from that same retrieval result.
-
-The initial composer is deliberately deterministic (`evidence-bound-composer-v1`) instead of an unverified external generation provider. Each answer audit records the safety decision, retrieval configuration, selected citation IDs, citation-validation result, latency, and model configuration in `query_audits`. A question explicitly comparing multiple versions returns `conflicting_sources`: matching source versions are displayed by version and effective date, without being merged into a medical recommendation.
-
-## Evaluation Baseline
-
-The repository contains `apps/api/fixtures/evaluation/demo-baseline-v1.json`, a versioned six-case regression dataset covering fact retrieval, terminology retrieval, multi-evidence retrieval, no-answer handling, version differences, and out-of-scope requests. Its source fixtures are fictional and deliberately small. Every run is marked `demo-baseline` and `not_for_clinical_validation`; it verifies product behavior and retrieval regressions, not clinical quality or medical validity.
-
-Before creating a real-source pilot dataset, follow the [authorized-source evaluation annotation protocol](docs/evaluation-annotation-protocol.md). It keeps source snapshots, independent human review, and clinical-validation boundaries explicit.
-
-The first real-source annotation work package is [the ClinicalTrials registration pilot](docs/evaluation-pilots/clinicaltrials-registration-pilot-v1.md). It is deliberately a non-runnable draft: all 12 cases await human annotation and independent review before any approved evaluation manifest is created.
-
-Create a run after importing both fictional versions:
-
-```powershell
-Invoke-RestMethod http://localhost:8000/api/evaluations/runs -Method Post -ContentType application/json -Body '{"dataset_name":"demo-baseline","dataset_version":"v1","strategy":"keyword"}'
-```
-
-The response returns a persisted run ID. Inspect all per-case results with `GET /api/evaluations/runs/{run_id}` and retrieve an archive-friendly Markdown report with `GET /api/evaluations/runs/{run_id}/report`. A run captures its dataset/version/scope, strategy, index selection, code revision, per-case returned citation IDs, status outcomes, latency, cost, and aggregate metrics. Evaluation requests intentionally do not write to `query_audits`, which remains the audit trail for user requests.
-
-The report includes `Recall@K`, MRR, nDCG@K, citation precision and coverage, answer-status accuracy, refusal accuracy, P50/P95 latency, and cost. Citation rank metrics exclude no-answer and out-of-scope cases; those cases contribute to status/refusal accuracy instead. The CLI offers the keyword baseline locally:
-
-```powershell
-uv run --project apps/api python -m app.evaluation.cli --strategy keyword
-```
-
-`rrf` is available only through the evaluation API as an explicit experiment combining keyword and vector rankings with `rrf_k=60`; it does not change the default user-facing keyword strategy. It requires a configured embedding provider and a compatible published vector snapshot. Cross-Encoder reranking remains deferred until a trusted model, Chinese-language validation set, deployment method, latency budget, and cost envelope are chosen. PostgreSQL full-text search is also deferred: the current corpus is Chinese and has no validated tokenizer/segmentation design, so it would be misleading to treat the default PostgreSQL English FTS behavior as a quality benchmark.
-
-The current decision is therefore to retain `keyword` as the default MVP retrieval strategy. It is observable, low-cost, and sufficient for the fictional regression baseline; a real production default requires an authorized, human-annotated clinical evaluation set (50-100 or more cases), representative source coverage, and side-by-side experiments under the same frozen index and metadata filters.
-
-## Vector Index Publication
-
-Configure `EMBEDDING_API_KEY` only in the local `.env` file or runtime environment. The key is never stored in the database or repository. `POST /api/indexes/vector` accepts a unique `label` and optional published `document_version_ids`; without IDs it snapshots every currently published version. A provider failure leaves the new index marked `failed` and does not alter any published index.
-
-The configured embedding model returns 4096-dimensional vectors. pgvector cannot create a standard HNSW index at that dimension, so semantic retrieval uses exact cosine ranking over the strictly filtered published snapshot and does not claim ANN performance. Each query audit records the selected snapshot, retrieval configuration, and embedding configuration. Snapshot members and embeddings cannot be appended after publication, and an embedding cannot refer to a chunk outside its frozen document-version membership.
-
-## Job-Portfolio Demo
-
-The client is a document verification workbench for healthcare professionals. It uses the five-record OpenFDA pilot to demonstrate controlled result states:
-
-- A published-evidence search for ARTHROTEC, bupropion, PACLITAXEL, Bleomycin, and Amikacin Sulfate with a stable citation, document version, effective date, section, and expandable source context.
-- An insufficient-evidence response that does not claim the information is medically absent.
-- A constrained, citation-bound source summary for in-scope questions.
-- An out-of-scope response for individualized dosing, prescribing, diagnosis, treatment, or urgent triage requests.
-- A version-comparison state that keeps source versions separate instead of synthesizing medical advice.
-
-The client uses the real answer, evidence, and citation APIs, rather than local mock evidence. It displays retrieved OpenFDA source material for verification and does not turn that material into an individualized recommendation. OpenFDA's own unvalidated-data and responsible-use disclaimers remain part of the source review boundary.
-
-## Run with Docker Compose
-
-1. Copy `.env.example` to `.env` and replace the local database password if needed.
-2. Run `docker compose up --build`.
-3. Open `http://localhost:5173`, confirm the page shows `服务已连接`, and verify both `http://localhost:8000/health` and `http://localhost:8000/api/health` return a connected database status.
-
-The API applies Alembic migrations before it starts. The first revision enables `pgvector`; the Compose database also initializes the extension for direct database access. Data is stored in the `postgres_data` Docker volume.
-
-## Local Development
-
-Run PostgreSQL with `docker compose up db`, then start the API:
-
-```powershell
-Set-Location apps/api
-uv run --project . --extra dev uvicorn app.main:app --reload --port 8000
-```
-
-In a separate terminal, start the client:
-
-```powershell
-Set-Location apps/web
-npm install
-npm run dev
-```
-
-Apply schema changes manually when running the API outside Compose:
-
-```powershell
-Set-Location apps/api
-uv run alembic upgrade head
-```
-
-Or, from the repository root:
-
-```powershell
-uv run --project apps/api alembic --config apps/api/alembic.ini upgrade head
-```
-
-## Database Test Harness
-
-Integration tests use only the dedicated `medical_rag_test` database. Set `TEST_DATABASE_URL` in `.env` (the default is included in `.env.example`) and ensure its database name remains exactly `medical_rag_test`. The harness refuses any other database name, creates the test database when needed, applies Alembic migrations, and resets the `public` schema before the test session. It must never point at the development `medical_rag` database.
-
-Run the data-model tests from the repository root:
-
-```powershell
-uv run --project apps/api --extra dev pytest apps/api/tests/test_database_harness.py apps/api/tests/test_traceable_data_model.py -q
-```
-
-## Verification
-
-```powershell
-pytest -q
-Set-Location apps/api; uv run --project . --extra dev pytest
-Set-Location ../web; npm run test; npm run build; npm run test:e2e
-docker compose config
-```
+当前受控资料为英文 OpenFDA 标签，体验时建议使用内置演示场景或英文关键词；未命中原文将触发受控拒答。
