@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import re
 from time import perf_counter
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
@@ -13,6 +14,11 @@ from app.retrieval.intents import detect_section_intents, intent_matches_section
 from app.retrieval.service import EvidenceFilters, _filter_config, search_evidence
 from app.schemas.answers import AnswerClaim, EvidenceAnswerResponse
 from app.schemas.evidence import EvidenceSearchResult
+from app.schemas.generation import GenerationEvidence, GenerationRequest, GenerationResponse
+
+
+if TYPE_CHECKING:
+    from app.answering.generation_orchestrator import BudgetedGroundedGenerationOrchestrator
 
 
 @dataclass(frozen=True)
@@ -349,3 +355,102 @@ async def answer_evidence(
             for result in response_results
         ],
     )
+
+
+async def generate_evidence(
+    engine: AsyncEngine,
+    query: str,
+    filters: EvidenceFilters,
+    request_id: str,
+    orchestrator: "BudgetedGroundedGenerationOrchestrator",
+    strategy: RetrievalStrategy = RetrievalStrategy.KEYWORD,
+    embedding_provider: EmbeddingProvider | None = None,
+    *,
+    vector_min_similarity: float | None = None,
+) -> GenerationResponse:
+    """Generate only from evidence that already passed the answer safety boundary."""
+
+    started_at = perf_counter()
+
+    async def controlled_rejection(status: AnswerStatus, reason: str) -> GenerationResponse:
+        await _record_answer_audit(
+            engine,
+            request_id,
+            query,
+            status,
+            {"answering": {"strategy": "controlled-generation-v1", "reason": reason}},
+            [],
+            int((perf_counter() - started_at) * 1000),
+        )
+        return GenerationResponse(status="insufficient_evidence", limitations=[reason])
+
+    if classify_scope(query).is_out_of_scope:
+        return await controlled_rejection(AnswerStatus.OUT_OF_SCOPE, "The request is outside the permitted scope.")
+
+    retrieval = await search_evidence(
+        engine,
+        query,
+        filters,
+        request_id,
+        strategy,
+        embedding_provider,
+        record_audit=False,
+        vector_min_similarity=vector_min_similarity,
+    )
+    retrieved_results = _deduplicate_citations(retrieval.results)
+    if not retrieved_results:
+        return await controlled_rejection(AnswerStatus.INSUFFICIENT_EVIDENCE, "No published evidence is available.")
+    if _has_version_comparison_request(query) and _has_multiple_versions(retrieved_results):
+        return await controlled_rejection(AnswerStatus.CONFLICTING_SOURCES, "Conflicting source versions require direct review.")
+
+    answer_results = _select_answer_results(query, retrieved_results)
+    if not answer_results:
+        return await controlled_rejection(
+            AnswerStatus.INSUFFICIENT_EVIDENCE,
+            "No evidence matches the requested section intent.",
+        )
+
+    generation_request = GenerationRequest(
+        question=query,
+        evidence=[
+            GenerationEvidence(
+                citation_id=result.citation_id,
+                document_title=result.document_title,
+                section_path=result.section_path,
+                excerpt=result.excerpt,
+                version=result.version,
+                effective_date=result.effective_date,
+            )
+            for result in answer_results
+        ],
+        allowed_section_intents=tuple(intent.name for intent in detect_section_intents(query)),
+    )
+    try:
+        response = await orchestrator.generate(generation_request, request_id=request_id)
+    except Exception:
+        await _record_answer_audit(
+            engine,
+            request_id,
+            query,
+            AnswerStatus.INSUFFICIENT_EVIDENCE,
+            {"answering": {"strategy": "controlled-generation-v1", "status": "failed"}},
+            retrieval.index_version_ids,
+            int((perf_counter() - started_at) * 1000),
+        )
+        raise
+
+    await _record_answer_audit(
+        engine,
+        request_id,
+        query,
+        AnswerStatus.ANSWERED if response.status == "answered" else AnswerStatus.INSUFFICIENT_EVIDENCE,
+        {
+            "answering": {
+                "strategy": "controlled-generation-v1",
+                "selected_citation_ids": [item.citation_id for item in generation_request.evidence],
+            }
+        },
+        retrieval.index_version_ids,
+        int((perf_counter() - started_at) * 1000),
+    )
+    return response

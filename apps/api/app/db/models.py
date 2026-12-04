@@ -10,7 +10,20 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Date, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -62,6 +75,35 @@ class AnswerStatus(StrEnum):
 class RetrievalStrategy(StrEnum):
     KEYWORD = "keyword"
     VECTOR = "vector"
+
+
+class GenerationExecutionStatus(StrEnum):
+    RESERVED = "reserved"
+    DISPATCHED = "dispatched"
+    SUCCEEDED = "succeeded"
+    PROVIDER_FAILED = "provider_failed"
+    TIMEOUT = "timeout"
+    INVALID_RESPONSE = "invalid_response"
+    VALIDATION_REJECTED = "validation_rejected"
+
+
+class GenerationBillingStatus(StrEnum):
+    RESERVED = "reserved"
+    SETTLED = "settled"
+    RELEASED = "released"
+    UNKNOWN = "unknown"
+    SETTLEMENT_FAILED = "settlement_failed"
+
+
+class GenerationReconciliationAction(StrEnum):
+    CONFIRMED_NO_CHARGE = "confirmed_no_charge"
+    CONFIRMED_CHARGE = "confirmed_charge"
+
+
+class GenerationReconciliationMethod(StrEnum):
+    PROVIDER_CONSOLE = "provider_console"
+    PROVIDER_INVOICE = "provider_invoice"
+    PROVIDER_SUPPORT_CONFIRMATION = "provider_support_confirmation"
 
 
 class SourceDocument(Base):
@@ -291,3 +333,113 @@ class QueryAudit(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     cost_microunits: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GenerationBudgetPeriod(Base):
+    """Monthly generation budget ledger, with all currency stored as integer micro USD."""
+
+    __tablename__ = "generation_budget_periods"
+    __table_args__ = (
+        CheckConstraint("budget_limit_micro_usd >= 0", name="ck_generation_budget_period_limit_nonnegative"),
+        CheckConstraint("settled_micro_usd >= 0", name="ck_generation_budget_period_settled_nonnegative"),
+        CheckConstraint("reserved_micro_usd >= 0", name="ck_generation_budget_period_reserved_nonnegative"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    period_start: Mapped[date] = mapped_column(Date, unique=True)
+    timezone: Mapped[str] = mapped_column(String(100), default="Asia/Singapore")
+    budget_limit_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    settled_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    reserved_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class GenerationCall(Base):
+    """Auditable lifecycle metadata for one generation call, excluding source text and completions."""
+
+    __tablename__ = "generation_calls"
+    __table_args__ = (
+        CheckConstraint("reserved_micro_usd >= 0", name="ck_generation_call_reserved_nonnegative"),
+        CheckConstraint("actual_micro_usd IS NULL OR actual_micro_usd >= 0", name="ck_generation_call_actual_nonnegative"),
+        CheckConstraint("input_tokens IS NULL OR input_tokens >= 0", name="ck_generation_call_input_tokens_nonnegative"),
+        CheckConstraint(
+            "cached_input_tokens IS NULL OR cached_input_tokens >= 0",
+            name="ck_generation_call_cached_input_tokens_nonnegative",
+        ),
+        CheckConstraint("output_tokens IS NULL OR output_tokens >= 0", name="ck_generation_call_output_tokens_nonnegative"),
+        CheckConstraint(
+            "reasoning_tokens IS NULL OR reasoning_tokens >= 0",
+            name="ck_generation_call_reasoning_tokens_nonnegative",
+        ),
+        CheckConstraint("latency_ms IS NULL OR latency_ms >= 0", name="ck_generation_call_latency_nonnegative"),
+        CheckConstraint(
+            "(reconciliation_action IS NULL AND reconciliation_method IS NULL "
+            "AND reconciliation_reference IS NULL AND reconciled_by IS NULL AND reconciled_at IS NULL) "
+            "OR (reconciliation_action = 'confirmed_no_charge' AND billing_status = 'released' "
+            "AND reconciliation_method IS NOT NULL AND reconciliation_reference IS NOT NULL "
+            "AND btrim(reconciliation_reference) <> '' AND reconciled_by IS NOT NULL "
+            "AND btrim(reconciled_by) <> '' AND reconciled_at IS NOT NULL) "
+            "OR (reconciliation_action = 'confirmed_charge' AND billing_status = 'settled' "
+            "AND reconciliation_method IS NOT NULL AND reconciliation_reference IS NOT NULL "
+            "AND btrim(reconciliation_reference) <> '' AND reconciled_by IS NOT NULL "
+            "AND btrim(reconciled_by) <> '' AND reconciled_at IS NOT NULL)",
+            name="ck_generation_call_reconciliation_state",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    request_id: Mapped[str] = mapped_column(String(100), unique=True)
+    budget_period_id: Mapped[UUID] = mapped_column(
+        ForeignKey("generation_budget_periods.id", ondelete="RESTRICT"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(100))
+    model: Mapped[str] = mapped_column(String(200))
+    prompt_version: Mapped[str] = mapped_column(String(100))
+    reserved_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    actual_micro_usd: Mapped[int | None] = mapped_column(BigInteger)
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    cached_input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    reasoning_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    provider_request_id: Mapped[str | None] = mapped_column(String(200))
+    execution_status: Mapped[GenerationExecutionStatus] = mapped_column(
+        Enum(
+            GenerationExecutionStatus,
+            name="generation_execution_status",
+            values_callable=enum_values,
+        )
+    )
+    billing_status: Mapped[GenerationBillingStatus] = mapped_column(
+        Enum(
+            GenerationBillingStatus,
+            name="generation_billing_status",
+            values_callable=enum_values,
+        )
+    )
+    input_citation_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    claim_citation_map: Mapped[dict[str, list[str]]] = mapped_column(JSONB, default=dict)
+    output_sha256: Mapped[str | None] = mapped_column(String(64))
+    failure_code: Mapped[str | None] = mapped_column(String(100))
+    pricing_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    reconciliation_action: Mapped[GenerationReconciliationAction | None] = mapped_column(
+        Enum(
+            GenerationReconciliationAction,
+            name="generation_reconciliation_action",
+            values_callable=enum_values,
+        )
+    )
+    reconciliation_method: Mapped[GenerationReconciliationMethod | None] = mapped_column(
+        Enum(
+            GenerationReconciliationMethod,
+            name="generation_reconciliation_method",
+            values_callable=enum_values,
+        )
+    )
+    reconciliation_reference: Mapped[str | None] = mapped_column(String(200))
+    reconciled_by: Mapped[str | None] = mapped_column(String(100))
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

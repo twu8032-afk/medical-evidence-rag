@@ -48,6 +48,8 @@ services:
       - ./source/_registry:/source-registry:ro
       - ./docs/source-registry.json:/source-manifests/source-registry.json:ro
       - ./docs/source-pilots:/source-pilots:ro
+      - ./data:/app/data
+      - ./docs:/app/docs
 
   web:
     build:
