@@ -1,13 +1,52 @@
 __pycache__/
 *.py[cod]
+
+# Local environment configuration
 .env
+.env.*
+!.env.example
+!.env.*.example
 .venv/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs, temporary files, and local backups
+*.log
+*.tmp
+*.dump
+*.bak
+
+# Local model artifacts
+*.safetensors
+*.gguf
+*.pth
+*.pt
+
+# Python caches and test coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node/Vite build caches and coverage
 node_modules/
 dist/
+.vite/
+coverage/
+*.tsbuildinfo
 playwright-report/
 test-results/
-*.egg-info/
+
+# Local IDE settings
 .idea/
+.vscode/
+
 embedding api.txt
 source/_registry/
 data/
