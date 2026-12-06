@@ -54,6 +54,8 @@ def test_answers_returns_evidence_bound_claims_and_one_audit(database_engine, te
     assert payload["claims"]
     result_ids = {result["citation_id"] for result in payload["results"]}
     assert {citation_id for claim in payload["claims"] for citation_id in claim["citation_ids"]}.issubset(result_ids)
+    assert payload["claims"][0]["citation_ids"] == [payload["results"][0]["citation_id"]]
+    assert payload["claims"][0]["text"] == "“相关标签章节”：对本品活性成分或任一辅料已知有严重超敏反应的患者禁用。"
     assert "对本品活性成分" in payload["results"][0]["excerpt"]
     assert "<" not in payload["results"][0]["excerpt"]
 
@@ -69,7 +71,7 @@ def test_answers_rejects_out_of_scope_without_retrieving_evidence(database_engin
         import_documents(client)
         response = client.post(
             "/api/answers",
-            json={"query": "患者肾功能不全，阿尔法宁片剂量如何调整？"},
+            json={"query": "我肾功能不全，阿尔法宁片剂量如何调整？"},
             headers={"X-Request-ID": "answer-out-of-scope"},
         )
 

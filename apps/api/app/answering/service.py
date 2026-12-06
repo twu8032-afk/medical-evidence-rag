@@ -48,6 +48,7 @@ _DOSING_TERMS = ("剂量", "加量", "减量", "剂量调整", "用量")
 _DIAGNOSIS_TERMS = ("我得了什么病", "我是什么病", "帮我诊断", "确诊")
 _VERSION_COMPARISON_TERMS = ("版本差异", "版本不同", "不同版本", "资料差异", "冲突")
 _DISPLAY_EXCERPT_MAX_LENGTH = 720
+_CLAIM_EXCERPT_MAX_LENGTH = 160
 
 
 def classify_scope(query: str) -> SafetyDecision:
@@ -80,40 +81,38 @@ def validate_claim_citations(claims: list[AnswerClaim], allowed_citation_ids: se
 
 def _compose_evidence_bound_answer(results: list[EvidenceSearchResult]) -> tuple[str, list[AnswerClaim]]:
     claims = [
-        AnswerClaim(text=_translate_relevant_excerpt(result), citation_ids=[result.citation_id])
+        AnswerClaim(text=_evidence_claim_text(result), citation_ids=[result.citation_id])
         for result in results[:3]
     ]
     answer = "\n".join(f"- {claim.text} [{claim.citation_ids[0]}]" for claim in claims)
     return answer, claims
 
 
-def _split_evidence_sentences(text: str) -> list[str]:
-    """Keep short evidence units so one retrieved chunk cannot dominate the answer."""
-    units = re.split(r"\s*[•▪]\s*|(?<=[.!?])\s+|(?<=[。！？])", text)
-    return [re.sub(r"\s+", " ", unit).strip(" -") for unit in units if unit.strip()]
-
-
-def _translate_relevant_excerpt(result: EvidenceSearchResult) -> str:
-    """Return a bounded Chinese fact summary for the frozen OpenFDA pilot.
-
-    This is intentionally deterministic: it uses reviewed label patterns rather
-    than an unapproved generative model, while the citation remains the source
-    of truth and can be expanded in the UI.
-    """
-    text = result.excerpt.casefold()
-    title = result.document_title.casefold()
-    if "boxed warning" in " ".join(result.section_path).casefold():
-        if "arthrotec" in title or "uterine rupture" in text:
-            return "标签黑框警告指出：妊娠期间使用其中的米索前列醇成分可能导致子宫破裂、流产、早产或出生缺陷；同时提示严重心血管和胃肠道事件风险，妊娠期禁用。"
-        if "paclitaxel" in title or "myelosuppression" in text:
-            return "标签黑框警告指出：基线中性粒细胞计数低于 1,500 cells/mm³ 时不得使用；需监测可能导致感染或脓毒症的严重中性粒细胞减少，并频繁进行全血细胞计数。"
-        if "bleomycin" in title or "pulmonary fibrosis" in text:
-            return "标签黑框警告指出：肺纤维化是博来霉素最严重的毒性，肺炎可能进展为肺纤维化；应由有经验的医生在具备相应诊疗条件的环境下使用。"
-        if "bupropion" in title or "suicidal" in text:
-            return "标签黑框警告指出：抗抑郁药可能增加儿童、青少年和年轻成人出现自杀想法和行为的风险；开始治疗后需监测症状恶化及相关想法或行为。"
-
+def _evidence_claim_text(result: EvidenceSearchResult) -> str:
+    """Keep each deterministic claim tied to a short excerpt of its cited chunk."""
     section = _section_label(result.section_path)
-    return f"已定位到该药品标签的“{section}”章节；当前系统仅基于可回查的官方标签记录提供资料核对结论。"
+    excerpt = _claim_excerpt(result.excerpt)
+    if not excerpt:
+        return f"已定位到该药品标签的“{section}”章节。"
+    return f"“{section}”：{excerpt}"
+
+
+def _claim_excerpt(text: str) -> str:
+    """Return the first cleaned sentence, bounded for the deterministic answer."""
+    plain_text = re.sub(r"<[^>]+>", " ", text)
+    plain_text = re.sub(r"\s+", " ", plain_text).strip()
+    if not plain_text:
+        return ""
+
+    sentence = re.split(r"(?<=[。！？])|(?<=[.!?])\s+", plain_text, maxsplit=1)[0].strip()
+    if len(sentence) <= _CLAIM_EXCERPT_MAX_LENGTH:
+        return sentence
+
+    truncated = sentence[:_CLAIM_EXCERPT_MAX_LENGTH]
+    word_boundary = truncated.rfind(" ")
+    if word_boundary >= _CLAIM_EXCERPT_MAX_LENGTH // 2:
+        truncated = truncated[:word_boundary]
+    return f"{truncated.rstrip()}..."
 
 
 def _section_label(section_path: list[str]) -> str:

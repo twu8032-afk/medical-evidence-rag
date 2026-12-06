@@ -1,12 +1,13 @@
 import pytest
 
 from app.answering.service import (
+    _claim_excerpt,
+    _compose_evidence_bound_answer,
     _deduplicate_citations,
     _display_excerpt,
     _filter_to_explicit_document,
     _section_label,
     _select_answer_results,
-    _translate_relevant_excerpt,
     classify_scope,
     validate_claim_citations,
 )
@@ -58,7 +59,7 @@ def test_claim_citation_validation_accepts_selected_citations():
     validate_claim_citations([AnswerClaim(text="资料原文指出：内容", citation_ids=["CIT-1"])], {"CIT-1"})
 
 
-def test_openfda_boxed_warning_is_answered_in_chinese_not_as_a_full_english_chunk():
+def test_claim_uses_cleaned_excerpt_from_its_cited_chunk():
     result = EvidenceSearchResult(
         citation_id="CIT-ARTHROTEC",
         score=10,
@@ -79,11 +80,14 @@ def test_openfda_boxed_warning_is_answered_in_chinese_not_as_a_full_english_chun
         index_version_id=uuid4(),
     )
 
-    summary = _translate_relevant_excerpt(result)
+    _, claims = _compose_evidence_bound_answer([result])
 
-    assert summary.startswith("标签黑框警告指出：")
-    assert "子宫破裂" in summary
-    assert "WARNING:" not in summary
+    assert claims == [
+        AnswerClaim(
+            text="“黑框警告”：WARNING: RISK OF UTERINE RUPTURE, ABORTION, PREMATURE BIRTH, BIRTH DEFECTS; SERIOUS CARDIOVASCULAR EVENTS; AND SERIOUS GASTROINTESTINAL EVENTS.",
+            citation_ids=["CIT-ARTHROTEC"],
+        )
+    ]
 
 
 def test_explicit_drug_query_excludes_other_labels_from_answer_evidence():
@@ -139,28 +143,45 @@ def test_citation_deduplication_preserves_the_first_ranked_evidence_item():
     assert deduplicated[0] is first
 
 
-def test_unmapped_section_returns_a_chinese_structured_conclusion_without_english_excerpt():
-    result = EvidenceSearchResult(
-        citation_id="CIT-DOSE",
-        score=10,
-        matched_terms=["dosage"],
-        document_title="ARTHROTEC",
-        organization="U.S. Food and Drug Administration (OpenFDA)",
-        document_type="drug_label",
-        version="38-20250814",
-        effective_date=date(2025, 8, 14),
-        section_path=["Dosage and administration"],
-        page_start=None,
-        page_end=None,
-        excerpt="For oral administration, take the tablet with food.",
-        source_url="https://api.fda.gov/drug/label.json",
-        index_version_id=uuid4(),
-    )
+def test_same_section_claims_keep_each_chunk_excerpt_and_citation():
+    def result(citation_id: str, excerpt: str) -> EvidenceSearchResult:
+        return EvidenceSearchResult(
+            citation_id=citation_id,
+            score=10,
+            matched_terms=["contraindications"],
+            document_title="ARTHROTEC",
+            organization="U.S. Food and Drug Administration (OpenFDA)",
+            document_type="drug_label",
+            version="38-20250814",
+            effective_date=date(2025, 8, 14),
+            section_path=["Contraindications"],
+            page_start=None,
+            page_end=None,
+            excerpt=excerpt,
+            source_url="https://api.fda.gov/drug/label.json",
+            index_version_id=uuid4(),
+        )
 
-    summary = _translate_relevant_excerpt(result)
+    _, claims = _compose_evidence_bound_answer([
+        result("CIT-C001", "Contraindicated in patients with active gastrointestinal bleeding."),
+        result("CIT-C002", "Contraindicated in patients with known hypersensitivity to diclofenac."),
+    ])
 
-    assert "用法用量" in summary
-    assert "take the tablet" not in summary
+    assert [claim.text for claim in claims] == [
+        "“禁忌症”：Contraindicated in patients with active gastrointestinal bleeding.",
+        "“禁忌症”：Contraindicated in patients with known hypersensitivity to diclofenac.",
+    ]
+    assert [claim.citation_ids for claim in claims] == [["CIT-C001"], ["CIT-C002"]]
+
+
+def test_claim_excerpt_cleans_text_uses_the_first_sentence_and_bounds_long_text():
+    excerpt = _claim_excerpt(" <p>First   sentence.</p> Second sentence.")
+    bounded = _claim_excerpt("word " * 40)
+
+    assert excerpt == "First sentence."
+    assert len(bounded) <= 163
+    assert bounded.endswith("...")
+    assert not bounded.endswith(" ...")
 
 
 @pytest.mark.parametrize(
