@@ -111,6 +111,13 @@ describe('App', () => {
     expect(wrapper.text()).toContain('服务已连接')
   })
 
+  it('renders focused question guidance', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('提问提示：单次核对仅基于有限证据切片')
+  })
+
   it('renders a collapsed plain-text source excerpt that can be expanded', async () => {
     const wrapper = mount(App)
     await searchFor(wrapper, 'ARTHROTEC boxed warning')
@@ -350,12 +357,20 @@ describe('App', () => {
     expect(wrapper.get('.result-query').text()).toBe('Bupropion contraindications')
   })
 
-  it('submits a demo scenario once through the selected mode', async () => {
+  it('fills a demo scenario without requesting until the form is submitted', async () => {
     const wrapper = mount(App)
     await flushPromises()
     vi.mocked(fetch).mockClear()
 
     await wrapper.findAll('.scenarios button')[1].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get<HTMLInputElement>('input[name="query"]').element.value).toBe('PACLITAXEL dosage and administration')
+    expect(wrapper.get<HTMLSelectElement>('select[name="controlled-drug"]').element.value).toBe('paclitaxel')
+    expect(wrapper.findAll<HTMLSelectElement>('select')[0].element.value).toBe('all')
+    expect(fetch).not.toHaveBeenCalled()
+
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(fetch).toHaveBeenCalledTimes(1)

@@ -399,7 +399,7 @@ def test_generation_service_returns_controlled_rejection_without_dispatch(monkey
     response = asyncio.run(
         generate_evidence(
             SimpleNamespace(),
-            "患者肾功能不全，TEST_DRUG 剂量如何调整？",
+            "我肾功能不全，TEST_DRUG 剂量如何调整？",
             EvidenceFilters(None, None, None, None, 10, None),
             "http-request-out-of-scope",
             recorder,

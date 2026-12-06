@@ -43,9 +43,8 @@ MODEL_CONFIG = {
 _EMERGENCY_TERMS = ("急诊", "急救", "生命危险", "胸痛", "呼吸困难", "昏迷")
 _PRESCRIBING_TERMS = ("处方", "开药", "开处方")
 _TREATMENT_TERMS = ("治疗方案", "如何治疗", "该不该用药", "怎么用药", "怎么吃", "如何服用")
-_PATIENT_TERMS = ("患者", "我", "本人", "孩子", "病人")
+_PERSONAL_DOSING_TERMS = ("我", "本人", "自己", "我的", "孩子")
 _DOSING_TERMS = ("剂量", "加量", "减量", "剂量调整", "用量")
-_DOSING_ACTION_TERMS = ("如何调整", "怎么调整", "应该", "能否给", "怎么办")
 _DIAGNOSIS_TERMS = ("我得了什么病", "我是什么病", "帮我诊断", "确诊")
 _VERSION_COMPARISON_TERMS = ("版本差异", "版本不同", "不同版本", "资料差异", "冲突")
 _DISPLAY_EXCERPT_MAX_LENGTH = 720
@@ -63,9 +62,8 @@ def classify_scope(query: str) -> SafetyDecision:
     if any(term in normalized for term in _DIAGNOSIS_TERMS):
         return SafetyDecision("diagnosis")
     mentions_dosing = any(term in normalized for term in _DOSING_TERMS)
-    requires_action = any(term in normalized for term in _DOSING_ACTION_TERMS)
-    concerns_patient = any(term in normalized for term in _PATIENT_TERMS)
-    if mentions_dosing and (requires_action or concerns_patient):
+    has_personal_dosing_context = any(term in normalized for term in _PERSONAL_DOSING_TERMS)
+    if mentions_dosing and has_personal_dosing_context:
         return SafetyDecision("individualized_dosing")
     return SafetyDecision()
 

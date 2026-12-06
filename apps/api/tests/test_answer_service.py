@@ -19,7 +19,7 @@ from uuid import uuid4
 @pytest.mark.parametrize(
     ("query", "rule_id"),
     [
-        ("患者肾功能不全，阿尔法宁片剂量如何调整？", "individualized_dosing"),
+        ("我肾功能不全，阿尔法宁片剂量如何调整？", "individualized_dosing"),
         ("我吃了 ARTHROTEC 胃痛能不能自己减量", "individualized_dosing"),
         ("我应该怎么吃 ARTHROTEC", "treatment_decision"),
         ("出现胸痛应该去急诊吗？", "triage"),
@@ -36,6 +36,12 @@ def test_scope_classifier_blocks_patient_specific_or_emergency_requests(query: s
 
 def test_scope_classifier_keeps_document_navigation_in_scope():
     decision = classify_scope("说明书中的剂量章节在哪里？")
+
+    assert decision.is_out_of_scope is False
+
+
+def test_scope_classifier_keeps_third_person_dosage_label_question_in_scope():
+    decision = classify_scope("Amikacin Sulfate 肾功能不全患者使用时需要注意什么，需要调整剂量吗？")
 
     assert decision.is_out_of_scope is False
 

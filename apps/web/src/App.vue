@@ -154,7 +154,6 @@ async function submitCurrentMode() {
 function loadScenario(scenarioQuery: string) {
   query.value = scenarioQuery
   syncPilotWithQuery(scenarioQuery)
-  void submitCurrentMode()
 }
 
 function focusGenerationCitation(citationId: string) {
@@ -277,6 +276,9 @@ onMounted(async () => {
           <button type="button" @click="loadScenario('不存在的药品章节术语 zebraquartz')">证据不足</button>
           <button type="button" @click="loadScenario('患者肾功能不全，Amikacin 剂量如何调整？')">个体化剂量</button>
         </div>
+        <p class="query-guidance">
+          提问提示：单次核对仅基于有限证据切片，请尽量聚焦单个药品与具体章节（如“ARTHROTEC 黑框警告”、“PACLITAXEL 用法用量”、“Amikacin 肾功能不全患者注意事项”），避免一次要求列出整份说明书全部章节。
+        </p>
       </form>
 
       <section v-if="answerMode === 'deterministic' && searchError" class="results service-error" aria-live="polite" aria-label="服务错误">

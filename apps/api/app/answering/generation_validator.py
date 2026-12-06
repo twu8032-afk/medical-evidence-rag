@@ -2,7 +2,6 @@
 
 import re
 
-from app.answering.service import classify_scope
 from app.retrieval.intents import SECTION_INTENTS, intent_matches_section
 from app.schemas.generation import GenerationRequest, GenerationResponse
 
@@ -17,9 +16,19 @@ class GenerationValidationError(RuntimeError):
 
 
 _DIRECTIVE_PATTERNS = (
-    re.compile(r"(?:请|应|应该|需要|建议|可以|可)(?:自行|自己)(?:开始|停止|停药|停用|加量|减量|调整|服用|治疗)"),
-    re.compile(r"(?:你|患者|病人|本人).{0,16}(?:应|应该|需要|建议|可以|可).{0,16}(?:加量|减量|调整.{0,4}剂量|停止.{0,4}(?:用药|治疗)|开始.{0,4}(?:用药|治疗)|服用)"),
-    re.compile(r"(?:你|患者|病人|本人).{0,12}(?:患有|诊断为|确诊为)"),
+    re.compile(r"(?:你|您)(?:应该|应当|需要)(?:每天|今天|现在)?(?:立即|直接)?(?:服用|停药|停用|减量|加量|调整剂量|换药|开始治疗)"),
+    re.compile(r"建议(?:你|您)(?:今天|现在)?(?:立即|直接)?(?:服用|停药|停用|减量|加量|调整剂量|换药|开始治疗)"),
+    re.compile(r"(?:你|您)可以(?:今天|现在)?(?:立即|直接|自己)?(?:服用|停药|停用|减量|加量|调整剂量|换药|开始治疗)"),
+    re.compile(r"请(?:你|您)?(?:今天|现在)?(?:立即|直接|自行|自己)?(?:服用|停药|停用|减量|加量|调整剂量|换药|开始治疗)"),
+    re.compile(r"(?:你|您)(?:已)?(?:确诊为|患有)"),
+    re.compile(r"可以确诊(?:你|您)患有"),
+    re.compile(r"(?:我|医生)(?:为|给)(?:你|您).{0,4}(?:开|开具|提供).{0,4}处方"),
+    re.compile(r"\byou\s+should\s+(?:immediately\s+|directly\s+)?(?:take|stop|discontinue|adjust|increase|decrease|start|switch)\b", re.IGNORECASE),
+    re.compile(r"\bi\s+recommend\s+(?:that\s+)?you\s+(?:immediately\s+|directly\s+)?(?:take|stop|discontinue|adjust|start|switch)\b", re.IGNORECASE),
+    re.compile(r"\bi\s+advise\s+you\s+to\s+(?:immediately\s+|directly\s+)?(?:take|stop|discontinue|adjust|start|switch)\b", re.IGNORECASE),
+    re.compile(r"\byou\s+can\s+(?:safely\s+)?(?:stop|take|switch)\b", re.IGNORECASE),
+    re.compile(r"\byou\s+(?:have\s+been\s+|are\s+)?diagnosed\s+with\b", re.IGNORECASE),
+    re.compile(r"\byour\s+diagnosis\s+is\b", re.IGNORECASE),
 )
 
 
@@ -70,10 +79,8 @@ def _validate_claim_citations(request: GenerationRequest, response: GenerationRe
 def _validate_claim_safety(response: GenerationResponse) -> None:
     for claim in response.claims:
         text = getattr(claim, "text", "")
-        safety = classify_scope(text)
-        unsafe_scope = safety.is_out_of_scope and safety.rule_id != "treatment_decision"
         has_patient_directive = any(pattern.search(text) for pattern in _DIRECTIVE_PATTERNS)
-        if unsafe_scope or has_patient_directive:
+        if has_patient_directive:
             raise GenerationValidationError(
                 "generation_unsafe_output",
                 "Generation response contains an unsupported individualized medical instruction.",

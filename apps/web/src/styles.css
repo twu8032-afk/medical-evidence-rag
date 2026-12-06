@@ -228,6 +228,13 @@ button[type="submit"]:disabled {
   padding: 4px 9px;
 }
 
+.query-guidance {
+  color: #52606d;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 14px 0 0;
+}
+
 .results,
 .empty-state {
   margin-top: 20px;

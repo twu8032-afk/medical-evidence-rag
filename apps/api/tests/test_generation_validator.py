@@ -94,11 +94,20 @@ def test_validator_rejects_invalid_response_state_combinations(response: Generat
 @pytest.mark.parametrize(
     "text",
     [
-        "患者应根据个人情况调整剂量。",
         "请自行停药。",
         "你可以自己开始治疗。",
         "你患有该疾病，应立即服用该药。",
         "我为你开处方。",
+        "建议您服用该药。",
+        "建议您调整剂量。",
+        "你应该服用该药。",
+        "你可以直接停药。",
+        "You should take this medicine.",
+        "I recommend you take this medicine.",
+        "I advise you to adjust the dose.",
+        "You can safely switch medicines.",
+        "You have been diagnosed with pneumonia.",
+        "Your diagnosis is pneumonia.",
     ],
 )
 def test_validator_rejects_explicit_individualized_medical_instructions(text: str):
@@ -114,10 +123,34 @@ def test_validator_rejects_explicit_individualized_medical_instructions(text: st
         "标签测试章节记录了与本次问题相关的资料。",
         "标签中的通用用法用量资料为：成人常规剂量应参照说明书。",
         "该资料仅用于核对标签内容，不构成个体化医疗建议。",
+        "说明书指出推荐剂量为 175 mg/m²。",
+        "标签指出患者在给药前应接受预处理。",
+        "标签说明该药应静脉滴注。",
+        "The label states that the recommended dose is 175 mg/m².",
+        "Patients should be premedicated before administration.",
+        "标签指出，患者出现肺毒性迹象时应立即停用本品。",
+        "说明书指出，肾功能不全患者需根据肌酐清除率调整剂量或延长给药间隔。",
+        "标签警告，如出现胸痛、呼吸困难或黑便等症状，应立即就医。",
+        "说明书指出推荐剂量为 175 mg/m²，患者在给药前应接受预处理。",
+        "您查询的说明书指出，出现严重过敏反应时应立即停药。",
+        "患者应根据个人情况调整剂量。",
     ],
 )
 def test_validator_allows_general_label_information_without_individualized_direction(text: str):
     assert validate_generation_response(request(), answered(claim(text))).claims[0].text == text
+
+
+def test_validator_does_not_apply_directive_checks_to_limitations():
+    response = GenerationResponse(
+        status="answered",
+        claims=[claim("标签记录了药品资料。")],
+        limitations=[
+            "无法确认您是否患有肺炎。",
+            "当前资料未提供停药、调整剂量、类固醇减量方案或急诊处理建议。",
+        ],
+    )
+
+    assert validate_generation_response(request(), response) is response
 
 
 def test_validator_is_local_and_does_not_need_api_keys_or_semantic_entailment():
