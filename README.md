@@ -1,5 +1,21 @@
 # medical-evidence-rag
 
+## Demo
+
+60 秒无旁白演示：[播放演示视频](https://github.com/twu8032-afk/medical-evidence-rag/issues/1#issue-6828509271)
+
+### AI 受控生成：引用定位与原文核对
+
+![生成结论可追溯至原文](docs/assets/screenshot-ai-evidence-jump.png)
+
+*生成结论可追溯至原文*
+
+### 安全边界：个体化剂量拒答
+
+![超出范围时明确拒答](docs/assets/screenshot-scope-guard.png)
+
+*超出范围时明确拒答*
+
 ## 1. 项目介绍
 
 `medical-evidence-rag` 是一个基于 OpenFDA 药品说明书的证据检索与受控生成助手，用于展示医疗资料核对场景中的可追溯 RAG 工程实践。
@@ -40,7 +56,7 @@
 3. 通过 `GenerationValidator` 校验 JSON 结构、Citation allowlist、章节边界与医疗安全约束。
 4. 记录请求审计、Usage 与预算结算；证据不足时返回 insufficient_evidence；组件不可用或生成校验失败时返回受控错误响应，不回退到无证据生成。
 
-生成路由复用 `EvidenceAnswerRequest` 作为输入；成功响应只呈现 `answered` 或 `insufficient_evidence` 状态、Claims 与 Limitations，不向浏览器暴露 Prompt、原始证据或思维链内容。
+生成路由复用 `EvidenceAnswerRequest` 作为输入；成功响应呈现 `answered` 或 `insufficient_evidence` 状态、Claims、Limitations 及已校验引用对应的只读证据摘录，不向浏览器暴露 Prompt 或思维链内容。
 
 ## 3. 系统架构图
 
@@ -141,7 +157,7 @@ flowchart TB
 | PostgreSQL 预算事务测试 | 27 passed |
 | API 真实落库集成测试 | 1 passed |
 | Generation 后端与路由定向测试 | 76 passed |
-| Vue 3 前端交互与降级测试 | 16 passed |
+| Vue 3 前端交互与降级测试 | 18 passed |
 | 真实模型请求 | 5 次 |
 | JSON Validator | 5/5 通过 |
 | answered + Citation | 3/5 |
@@ -196,6 +212,7 @@ Docker Compose 环境变量插值存在优先级，当前 PowerShell 会话中�
 
 若本地工件缺失、校验失败或 Generation 初始化失败，应用仍会启动，确定性证据摘要保持可用，而生成路由会返回受控不可用状态。
 
-当前受控资料为英文 OpenFDA 标签，体验时建议使用内置演示场景或英文关键词；未命中原文将触发受控拒答。
+当前受控资料为英文 OpenFDA 标签，支持常见中文核对意图与英文关键词检索（建议聚焦单个药品与具体章节）；未命中原文将触发受控拒答。
 
 本项目 Docker Compose 配置用于本地开发和演示，不应直接作为公网生产部署配置。部署到其他网络环境前，应限制服务端口暴露范围、更换默认凭据，并配置 API 身份认证及访问频率限制。
+
