@@ -5,7 +5,7 @@ import re
 from typing import Iterable
 
 from app.ingestion.markdown import EvidenceChunk
-from app.retrieval.intents import detect_section_intents, intent_matches_section
+from app.retrieval.intents import detect_section_intents, intent_matches_section, normalize_intent_text
 
 
 CHINESE_TEXT = re.compile(r"[\u4e00-\u9fff]+")
@@ -21,6 +21,31 @@ STRUCTURED_FIELD_ALIASES = {
     "研究标题": ("study record",),
     "总体状态": ("study record",),
 }
+_CHINESE_ENTITY_FILLERS = (
+    "使用时",
+    "服用时",
+    "这个药",
+    "该药",
+    "药品",
+    "标签",
+    "说明书",
+    "请问",
+    "什么",
+    "怎么",
+    "如何",
+    "哪些",
+    "有何",
+    "是否",
+    "可以",
+    "能否",
+    "对于",
+    "关于",
+    "这个",
+    "该",
+    "的",
+    "有",
+    "对",
+)
 
 
 @dataclass(frozen=True)
@@ -155,7 +180,10 @@ class KeywordRetriever:
 
         for candidate in LATIN_TERM.findall(question):
             normalized_candidate = candidate.casefold()
-            if normalized_candidate in searchable_text:
+            if (
+                normalized_candidate in searchable_text
+                and not KeywordRetriever._is_document_title_term(normalized_candidate, chunks)
+            ):
                 terms.add(normalized_candidate)
 
         meaningful_terms = {
@@ -164,10 +192,82 @@ class KeywordRetriever:
             if not any(term != other and term in other for other in terms)
         }
         field_aliases = KeywordRetriever._structured_sections(question, chunks)
+        label_aliases = KeywordRetriever._label_section_aliases(question, chunks)
+        if (
+            KeywordRetriever._has_chinese_label_intent(question)
+            and not KeywordRetriever._has_locked_document_context(question, chunks)
+        ):
+            field_aliases = field_aliases.difference(label_aliases)
         return tuple(
             QueryTerm(term, section_score=4 if term in field_aliases else 2)
             for term in sorted(meaningful_terms | field_aliases, key=lambda term: (-len(term), term))
         )
+
+    @staticmethod
+    def _is_document_title_term(term: str, chunks: list[EvidenceChunk]) -> bool:
+        """Keep a document name for scoping, never as the sole evidence match."""
+        title_terms = {
+            title_term
+            for chunk in chunks
+            for title_term in LATIN_TERM.findall(chunk.document_title.casefold())
+        }
+        return term in title_terms
+
+    @staticmethod
+    def _label_section_aliases(question: str, chunks: list[EvidenceChunk]) -> frozenset[str]:
+        searchable_sections = " ".join(" ".join(chunk.section_path) for chunk in chunks).casefold()
+        return frozenset(
+            alias.casefold()
+            for intent in detect_section_intents(question)
+            for alias in intent.section_aliases
+            if alias.isascii() and alias.casefold() in searchable_sections
+        )
+
+    @staticmethod
+    def _has_chinese_label_intent(question: str) -> bool:
+        normalized_question = normalize_intent_text(question)
+        return any(
+            any(
+                not alias.isascii()
+                and normalize_intent_text(alias) in normalized_question
+                for alias in intent.query_aliases
+            )
+            for intent in detect_section_intents(question)
+        )
+
+    @staticmethod
+    def _has_locked_document_context(question: str, chunks: list[EvidenceChunk]) -> bool:
+        """Require an explicit selected or named document for Chinese intent expansion."""
+        if len({chunk.document_title for chunk in chunks}) != 1:
+            return False
+
+        normalized_question = normalize_intent_text(question)
+        normalized_title = normalize_intent_text(chunks[0].document_title)
+        if normalized_title and normalized_title in normalized_question:
+            return True
+
+        question_terms = set(LATIN_TERM.findall(question.casefold()))
+        title_terms = {
+            term
+            for term in LATIN_TERM.findall(chunks[0].document_title.casefold())
+            if len(term) >= 4 and term not in {"drug", "label", "openfda"}
+        }
+        if question_terms.intersection(title_terms):
+            return True
+
+        return not KeywordRetriever._contains_unrecognized_chinese_entity(question)
+
+    @staticmethod
+    def _contains_unrecognized_chinese_entity(question: str) -> bool:
+        """Reject an unmatched Chinese medicine name instead of using a selected label."""
+        remaining = normalize_intent_text(question)
+        for intent in detect_section_intents(question):
+            for alias in intent.query_aliases:
+                if not alias.isascii():
+                    remaining = remaining.replace(normalize_intent_text(alias), "")
+        for filler in _CHINESE_ENTITY_FILLERS:
+            remaining = remaining.replace(normalize_intent_text(filler), "")
+        return bool(CHINESE_TEXT.search(remaining))
 
     @staticmethod
     def _score(chunk: EvidenceChunk, query_terms: tuple[QueryTerm, ...]) -> tuple[int, list[str]]:

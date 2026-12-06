@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import EvidenceCard from './components/EvidenceCard.vue'
 import type { AnswerResponse, SearchFilters } from './api/evidence'
@@ -25,10 +25,12 @@ const answerMode = ref<AnswerMode>('deterministic')
 const generationResult = ref<GenerationResponse | null>(null)
 const isGenerating = ref(false)
 const generationError = ref<string | null>(null)
+const highlightedGenerationCitationId = ref<string | null>(null)
 const submittedQuery = ref('')
 const serviceStatus = ref<'checking' | 'connected' | 'unavailable'>('checking')
 const activeRequest = ref<AbortController | null>(null)
 const activeGenerationRequest = ref<AbortController | null>(null)
+let citationHighlightTimeout: number | undefined
 const selectedPilot = ref('arthrotec')
 const pilotRecords = [
   { id: 'arthrotec', title: 'ARTHROTEC', version: '38-20250814', effectiveDate: '2025-08-14' },
@@ -155,6 +157,16 @@ function loadScenario(scenarioQuery: string) {
   void submitCurrentMode()
 }
 
+function focusGenerationCitation(citationId: string) {
+  highlightedGenerationCitationId.value = citationId
+  document.getElementById(`generation-evidence-${citationId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  if (citationHighlightTimeout !== undefined) window.clearTimeout(citationHighlightTimeout)
+  citationHighlightTimeout = window.setTimeout(() => {
+    highlightedGenerationCitationId.value = null
+    citationHighlightTimeout = undefined
+  }, 1600)
+}
+
 watch(query, (value) => {
   syncPilotWithQuery(value)
 })
@@ -171,7 +183,12 @@ watch(answerMode, () => {
   generationResult.value = null
   searchError.value = null
   generationError.value = null
+  highlightedGenerationCitationId.value = null
   submittedQuery.value = ''
+})
+
+onBeforeUnmount(() => {
+  if (citationHighlightTimeout !== undefined) window.clearTimeout(citationHighlightTimeout)
 })
 
 onMounted(async () => {
@@ -355,9 +372,36 @@ onMounted(async () => {
           <ul>
             <li v-for="claim in generationResult.claims" :key="claim.text">
               <span>{{ claim.text }}</span>
-              <span v-for="citationId in claim.citationIds" :key="citationId" class="claim-citation">{{ citationId }}</span>
+              <a
+                v-for="citationId in claim.citationIds"
+                :key="citationId"
+                class="claim-citation"
+                :href="`#generation-evidence-${citationId}`"
+                @click.prevent="focusGenerationCitation(citationId)"
+              >{{ citationId }}</a>
             </li>
           </ul>
+        </section>
+
+        <section
+          v-if="generationResult.status === 'answered' && generationResult.evidence.length"
+          class="evidence-list generation-evidence-list"
+          aria-labelledby="generation-evidence-heading"
+        >
+          <div class="evidence-heading">
+            <div>
+              <p class="section-label">已验证引用依据</p>
+              <h2 id="generation-evidence-heading">原文证据</h2>
+            </div>
+            <span>{{ generationResult.evidence.length }} 条</span>
+          </div>
+          <EvidenceCard
+            v-for="citation in generationResult.evidence"
+            :key="citation.id"
+            :citation="citation"
+            :card-id="`generation-evidence-${citation.id}`"
+            :highlighted="highlightedGenerationCitationId === citation.id"
+          />
         </section>
 
         <section v-if="generationResult.limitations.length" class="generation-limitations" aria-label="生成限制">

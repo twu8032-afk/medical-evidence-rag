@@ -55,6 +55,8 @@ def parse_and_validate_generation_response(
         payload = json.loads(raw_response)
     except json.JSONDecodeError as error:
         raise GenerationError("generation_invalid_json", "Generation provider returned invalid JSON.") from error
+    if not isinstance(payload, dict) or "evidence" in payload:
+        raise GenerationError("generation_invalid_response", "Generation provider returned an invalid response schema.")
 
     try:
         response = GenerationResponse.model_validate(payload)

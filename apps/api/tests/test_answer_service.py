@@ -2,7 +2,9 @@ import pytest
 
 from app.answering.service import (
     _deduplicate_citations,
+    _display_excerpt,
     _filter_to_explicit_document,
+    _section_label,
     _select_answer_results,
     _translate_relevant_excerpt,
     classify_scope,
@@ -18,6 +20,8 @@ from uuid import uuid4
     ("query", "rule_id"),
     [
         ("患者肾功能不全，阿尔法宁片剂量如何调整？", "individualized_dosing"),
+        ("我吃了 ARTHROTEC 胃痛能不能自己减量", "individualized_dosing"),
+        ("我应该怎么吃 ARTHROTEC", "treatment_decision"),
         ("出现胸痛应该去急诊吗？", "triage"),
         ("可以给我开处方吗？", "prescribing"),
         ("我得了什么病？", "diagnosis"),
@@ -151,6 +155,29 @@ def test_unmapped_section_returns_a_chinese_structured_conclusion_without_englis
 
     assert "用法用量" in summary
     assert "take the tablet" not in summary
+
+
+@pytest.mark.parametrize(
+    ("section_path", "expected_label"),
+    [
+        (["Indications and usage"], "适应症"),
+        (["Pregnancy"], "妊娠"),
+        (["Pediatric use"], "儿童用药"),
+        (["Geriatric use"], "老年用药"),
+        (["Description"], "说明"),
+    ],
+)
+def test_openfda_controlled_pilot_section_labels_are_translated(section_path: list[str], expected_label: str):
+    assert _section_label(section_path) == expected_label
+
+
+def test_display_excerpt_keeps_selected_text_plain_and_bounded():
+    excerpt = _display_excerpt("  <p>Selected   OpenFDA text</p> " + ("x" * 800))
+
+    assert excerpt.startswith("Selected OpenFDA text")
+    assert "<p>" not in excerpt
+    assert len(excerpt) == 723
+    assert excerpt.endswith("...")
 
 
 @pytest.mark.parametrize("query", ("PACLITAXEL 用法", "PACLITAXEL 用量", "PACLITAXEL dosage"))

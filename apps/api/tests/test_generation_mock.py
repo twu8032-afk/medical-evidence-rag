@@ -117,6 +117,25 @@ def test_mock_generator_rejects_schema_invalid_json_without_retrying_or_exposing
 
     assert error.value.code == "generation_invalid_response"
     assert client.call_count == 1
+
+
+def test_mock_generator_rejects_provider_supplied_presentation_evidence():
+    client = MockGenerationClient(
+        json.dumps(
+            {
+                "status": "answered",
+                "claims": [{"text": "测试资料结论。", "citation_ids": ["CIT-TEST-001"]}],
+                "evidence": [{"citation_id": "CIT-TEST-001", "excerpt": "Untrusted model content."}],
+            },
+            ensure_ascii=False,
+        )
+    )
+
+    with pytest.raises(GenerationError, match="invalid response schema") as error:
+        run(ControlledGroundedGenerator(client), request())
+
+    assert error.value.code == "generation_invalid_response"
+    assert client.call_count == 1
     assert "claims" not in error.value.detail
 
 

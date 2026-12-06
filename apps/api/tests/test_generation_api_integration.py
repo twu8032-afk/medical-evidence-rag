@@ -79,6 +79,40 @@ def _retrieval(results: list[EvidenceSearchResult]) -> EvidenceSearchResponse:
     )
 
 
+def _generation_enabled_route_app(monkeypatch, tmp_path):
+    class Counter:
+        def __init__(self, artifact_dir) -> None:
+            assert artifact_dir == tmp_path
+
+    class ProviderFactory:
+        @classmethod
+        def from_settings(cls, settings, pricing_snapshot):
+            return object()
+
+    class Budget:
+        def __init__(self, session_factory, settings) -> None:
+            return None
+
+    class Orchestrator:
+        def __init__(self, *args, **kwargs) -> None:
+            return None
+
+    monkeypatch.setattr("app.main.Qwen35GenerationTokenCounter", Counter)
+    monkeypatch.setattr("app.main.SiliconFlowGenerationProvider", ProviderFactory)
+    monkeypatch.setattr("app.main.GenerationBudgetService", Budget)
+    monkeypatch.setattr("app.main.BudgetedGroundedGenerationOrchestrator", Orchestrator)
+    monkeypatch.setattr("app.main.async_sessionmaker", lambda *args, **kwargs: object())
+    return create_app(
+        settings=Settings(
+            _env_file=None,
+            generation_enabled=True,
+            generation_api_key="test-generation-key",
+            generation_tokenizer_artifact_dir=tmp_path,
+        ),
+        database=NoDatabase(),
+    )
+
+
 def test_generation_route_is_unavailable_without_constructing_components(monkeypatch):
     monkeypatch.setattr(
         "app.main.Qwen35GenerationTokenCounter",
@@ -91,6 +125,76 @@ def test_generation_route_is_unavailable_without_constructing_components(monkeyp
         assert response.status_code == 503
         assert response.json()["detail"]["code"] == "generation_unavailable"
         assert app.state.generation_orchestrator is None
+
+
+def test_generation_route_serializes_validated_citation_evidence(monkeypatch, tmp_path):
+    async def generated_response(*args, **kwargs):
+        return GenerationResponse(
+            status="answered",
+            claims=[GeneratedClaim(text="A checked fact.", citation_ids=["CIT-001"])],
+            limitations=["Limited to the retrieved evidence."],
+            evidence=[
+                {
+                    "citation_id": "CIT-001",
+                    "document_title": "TEST_DRUG label",
+                    "organization": "Test authority",
+                    "document_type": "drug_label",
+                    "version": "v1",
+                    "effective_date": date(2026, 1, 1),
+                    "section_path": ["Contraindications"],
+                    "page_start": None,
+                    "page_end": None,
+                    "excerpt": "Selected evidence excerpt.",
+                    "source_url": "https://example.invalid/label",
+                }
+            ],
+        )
+
+    monkeypatch.setattr("app.api.answers.generate_evidence", generated_response)
+    app = _generation_enabled_route_app(monkeypatch, tmp_path)
+
+    with TestClient(app) as client:
+        response = client.post("/api/answers/generate", json={"query": "TEST_DRUG contraindications"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "answered",
+        "claims": [{"text": "A checked fact.", "citation_ids": ["CIT-001"]}],
+        "limitations": ["Limited to the retrieved evidence."],
+        "evidence": [
+            {
+                "citation_id": "CIT-001",
+                "document_title": "TEST_DRUG label",
+                "organization": "Test authority",
+                "document_type": "drug_label",
+                "version": "v1",
+                "effective_date": "2026-01-01",
+                "section_path": ["Contraindications"],
+                "page_start": None,
+                "page_end": None,
+                "excerpt": "Selected evidence excerpt.",
+                "source_url": "https://example.invalid/label",
+            }
+        ],
+    }
+
+
+def test_generation_route_serializes_empty_evidence_for_controlled_rejection(monkeypatch, tmp_path):
+    async def generated_response(*args, **kwargs):
+        return GenerationResponse(
+            status="insufficient_evidence",
+            limitations=["No selected evidence is available."],
+        )
+
+    monkeypatch.setattr("app.api.answers.generate_evidence", generated_response)
+    app = _generation_enabled_route_app(monkeypatch, tmp_path)
+
+    with TestClient(app) as client:
+        response = client.post("/api/answers/generate", json={"query": "TEST_DRUG contraindications"})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "insufficient_evidence"
+    assert response.json()["evidence"] == []
 
 
 def test_generation_components_construct_once_and_close_when_enabled(monkeypatch, tmp_path):
@@ -203,7 +307,84 @@ def test_generation_service_uses_only_selected_evidence_and_reuses_request_id(mo
     assert recorder.request_ids == ["http-request-001"]
     assert [item.citation_id for item in recorder.requests[0].evidence] == ["CIT-001"]
     assert recorder.requests[0].allowed_section_intents == ("contraindications",)
+    assert [item.citation_id for item in response.evidence] == ["CIT-001"]
+    assert response.evidence[0].excerpt == "Synthetic evidence only."
     assert audits == [{"request_id": "http-request-001", "status": AnswerStatus.ANSWERED}]
+
+
+def test_generation_service_keeps_new_chinese_section_intent_in_the_shared_request_boundary(monkeypatch):
+    selected = _evidence().model_copy(
+        update={"citation_id": "CIT-ADVERSE", "section_path": ["Adverse reactions"]}
+    )
+    recorder = RecordingOrchestrator()
+
+    async def search(*args, **kwargs):
+        return _retrieval([selected])
+
+    async def record(*args):
+        return None
+
+    monkeypatch.setattr("app.answering.service.search_evidence", search)
+    monkeypatch.setattr("app.answering.service._select_answer_results", lambda *_: [selected])
+    monkeypatch.setattr("app.answering.service._record_answer_audit", record)
+
+    response = asyncio.run(
+        generate_evidence(
+            SimpleNamespace(),
+            "ARTHROTEC 有什么副作用",
+            EvidenceFilters(None, None, None, None, 10, None),
+            "http-request-adverse-reactions",
+            recorder,
+        )
+    )
+
+    assert response.status == "answered"
+    assert recorder.requests[0].allowed_section_intents == ("adverse_reactions",)
+
+
+def test_generation_service_exposes_only_referenced_selected_evidence_in_claim_order(monkeypatch):
+    first = _evidence("CIT-FIRST").model_copy(update={"excerpt": "<p>First selected evidence.</p>"})
+    second = _evidence("CIT-SECOND").model_copy(update={"excerpt": "<p>Second selected evidence.</p>"})
+    unused = _evidence("CIT-UNUSED")
+    audits: list[dict[str, object]] = []
+
+    async def search(*args, **kwargs):
+        return _retrieval([first, second, unused])
+
+    async def record(*args):
+        audits.append({"request_id": args[1], "status": args[3]})
+
+    class ValidatorBypassingOrchestrator:
+        async def generate(self, request, *, request_id: str) -> GenerationResponse:
+            return GenerationResponse(
+                status="answered",
+                claims=[
+                    GeneratedClaim(text="Second evidence first.", citation_ids=["CIT-SECOND"]),
+                    GeneratedClaim(
+                        text="First and second evidence.",
+                        citation_ids=["CIT-FIRST", "CIT-SECOND", "CIT-UNKNOWN"],
+                    ),
+                ],
+            )
+
+    monkeypatch.setattr("app.answering.service.search_evidence", search)
+    monkeypatch.setattr("app.answering.service._select_answer_results", lambda *_: [first, second, unused])
+    monkeypatch.setattr("app.answering.service._record_answer_audit", record)
+
+    response = asyncio.run(
+        generate_evidence(
+            SimpleNamespace(),
+            "TEST_DRUG contraindications",
+            EvidenceFilters(None, None, None, None, 10, None),
+            "http-request-evidence",
+            ValidatorBypassingOrchestrator(),
+        )
+    )
+
+    assert [item.citation_id for item in response.evidence] == ["CIT-SECOND", "CIT-FIRST"]
+    assert [item.excerpt for item in response.evidence] == ["Second selected evidence.", "First selected evidence."]
+    assert "CIT-UNUSED" not in [item.citation_id for item in response.evidence]
+    assert audits == [{"request_id": "http-request-evidence", "status": AnswerStatus.ANSWERED}]
 
 
 def test_generation_service_returns_controlled_rejection_without_dispatch(monkeypatch):
@@ -226,6 +407,7 @@ def test_generation_service_returns_controlled_rejection_without_dispatch(monkey
     )
 
     assert response.status == "insufficient_evidence"
+    assert response.evidence == []
     assert recorder.requests == []
     assert audits == [{"request_id": "http-request-out-of-scope", "status": AnswerStatus.OUT_OF_SCOPE}]
 

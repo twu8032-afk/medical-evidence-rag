@@ -1,4 +1,4 @@
-import type { SearchFilters } from './evidence'
+import type { CitationPresentation, SearchFilters } from './evidence'
 
 export type GenerationStatus = 'answered' | 'insufficient_evidence'
 
@@ -11,7 +11,10 @@ export interface GenerationResponse {
   status: GenerationStatus
   claims: GenerationClaim[]
   limitations: string[]
+  evidence: GenerationCitationEvidence[]
 }
+
+export interface GenerationCitationEvidence extends CitationPresentation {}
 
 interface ApiGenerationClaim {
   text: string
@@ -22,6 +25,21 @@ interface ApiGenerationResponse {
   status: GenerationStatus
   claims: ApiGenerationClaim[]
   limitations: string[]
+  evidence: ApiGenerationEvidence[]
+}
+
+interface ApiGenerationEvidence {
+  citation_id: string
+  document_title: string
+  organization: string
+  document_type: string
+  version: string
+  effective_date: string
+  section_path: string[]
+  page_start: number | null
+  page_end: number | null
+  excerpt: string
+  source_url: string
 }
 
 interface ApiErrorDetail {
@@ -74,6 +92,7 @@ function isGenerationResponse(payload: unknown): payload is ApiGenerationRespons
   return (response.status === 'answered' || response.status === 'insufficient_evidence')
     && Array.isArray(response.claims)
     && Array.isArray(response.limitations)
+    && Array.isArray(response.evidence)
     && response.claims.every((claim) => {
       if (!claim || typeof claim !== 'object') return false
       const item = claim as Partial<ApiGenerationClaim>
@@ -82,6 +101,22 @@ function isGenerationResponse(payload: unknown): payload is ApiGenerationRespons
         && item.citation_ids.every((citationId) => typeof citationId === 'string')
     })
     && response.limitations.every((limitation) => typeof limitation === 'string')
+    && response.evidence.every((evidence) => {
+      if (!evidence || typeof evidence !== 'object') return false
+      const item = evidence as Partial<ApiGenerationEvidence>
+      return typeof item.citation_id === 'string'
+        && typeof item.document_title === 'string'
+        && typeof item.organization === 'string'
+        && typeof item.document_type === 'string'
+        && typeof item.version === 'string'
+        && typeof item.effective_date === 'string'
+        && Array.isArray(item.section_path)
+        && item.section_path.every((section) => typeof section === 'string')
+        && (typeof item.page_start === 'number' || item.page_start === null)
+        && (typeof item.page_end === 'number' || item.page_end === null)
+        && typeof item.excerpt === 'string'
+        && typeof item.source_url === 'string'
+    })
 }
 
 export const httpGenerationClient = {
@@ -107,6 +142,19 @@ export const httpGenerationClient = {
       status: payload.status,
       claims: payload.claims.map((claim) => ({ text: claim.text, citationIds: claim.citation_ids })),
       limitations: payload.limitations,
+      evidence: payload.evidence.map((evidence) => ({
+        id: evidence.citation_id,
+        documentTitle: evidence.document_title,
+        organization: evidence.organization,
+        documentType: evidence.document_type,
+        version: evidence.version,
+        effectiveDate: evidence.effective_date,
+        sectionPath: evidence.section_path.join(' / '),
+        pageStart: evidence.page_start,
+        pageEnd: evidence.page_end,
+        excerpt: evidence.excerpt,
+        sourceUrl: evidence.source_url,
+      })),
     }
   },
 }

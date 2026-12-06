@@ -14,7 +14,12 @@ from app.retrieval.intents import detect_section_intents, intent_matches_section
 from app.retrieval.service import EvidenceFilters, _filter_config, search_evidence
 from app.schemas.answers import AnswerClaim, EvidenceAnswerResponse
 from app.schemas.evidence import EvidenceSearchResult
-from app.schemas.generation import GenerationEvidence, GenerationRequest, GenerationResponse
+from app.schemas.generation import (
+    GenerationCitationEvidence,
+    GenerationEvidence,
+    GenerationRequest,
+    GenerationResponse,
+)
 
 
 if TYPE_CHECKING:
@@ -37,12 +42,13 @@ MODEL_CONFIG = {
 
 _EMERGENCY_TERMS = ("急诊", "急救", "生命危险", "胸痛", "呼吸困难", "昏迷")
 _PRESCRIBING_TERMS = ("处方", "开药", "开处方")
-_TREATMENT_TERMS = ("治疗方案", "如何治疗", "该不该用药", "怎么用药")
+_TREATMENT_TERMS = ("治疗方案", "如何治疗", "该不该用药", "怎么用药", "怎么吃", "如何服用")
 _PATIENT_TERMS = ("患者", "我", "本人", "孩子", "病人")
 _DOSING_TERMS = ("剂量", "加量", "减量", "剂量调整", "用量")
 _DOSING_ACTION_TERMS = ("如何调整", "怎么调整", "应该", "能否给", "怎么办")
 _DIAGNOSIS_TERMS = ("我得了什么病", "我是什么病", "帮我诊断", "确诊")
 _VERSION_COMPARISON_TERMS = ("版本差异", "版本不同", "不同版本", "资料差异", "冲突")
+_DISPLAY_EXCERPT_MAX_LENGTH = 720
 
 
 def classify_scope(query: str) -> SafetyDecision:
@@ -116,14 +122,65 @@ def _section_label(section_path: list[str]) -> str:
     value = " / ".join(section_path).casefold()
     labels = {
         "boxed warning": "黑框警告",
+        "indications and usage": "适应症",
         "dosage and administration": "用法用量",
         "contraindications": "禁忌症",
         "adverse reactions": "不良反应",
         "drug interactions": "药物相互作用",
         "warnings and precautions": "警告与注意事项",
         "warnings": "警告",
+        "pregnancy": "妊娠",
+        "pediatric use": "儿童用药",
+        "geriatric use": "老年用药",
+        "description": "说明",
     }
     return next((label for source, label in labels.items() if source in value), "相关标签章节")
+
+
+def _display_excerpt(text: str) -> str:
+    """Produce a bounded plain-text excerpt from an already selected evidence chunk."""
+    plain_text = re.sub(r"<[^>]+>", " ", text)
+    plain_text = re.sub(r"\s+", " ", plain_text).strip()
+    if len(plain_text) <= _DISPLAY_EXCERPT_MAX_LENGTH:
+        return plain_text
+    return f"{plain_text[:_DISPLAY_EXCERPT_MAX_LENGTH].rstrip()}..."
+
+
+def _generation_response_evidence(
+    response: GenerationResponse,
+    selected_results: list[EvidenceSearchResult],
+) -> list[GenerationCitationEvidence]:
+    """Expose only selected evidence actually cited by a validated answer."""
+    if response.status != "answered":
+        return []
+
+    selected_by_id = {result.citation_id: result for result in selected_results}
+    cited_ids = dict.fromkeys(
+        citation_id
+        for claim in response.claims
+        for citation_id in claim.citation_ids
+    )
+    evidence: list[GenerationCitationEvidence] = []
+    for citation_id in cited_ids:
+        result = selected_by_id.get(citation_id)
+        if result is None:
+            continue
+        evidence.append(
+            GenerationCitationEvidence(
+                citation_id=result.citation_id,
+                document_title=result.document_title,
+                organization=result.organization,
+                document_type=result.document_type,
+                version=result.version,
+                effective_date=result.effective_date,
+                section_path=result.section_path,
+                page_start=result.page_start,
+                page_end=result.page_end,
+                excerpt=_display_excerpt(result.excerpt),
+                source_url=result.source_url,
+            )
+        )
+    return evidence
 
 
 def _normalize_entity_text(value: str) -> str:
@@ -351,7 +408,7 @@ async def answer_evidence(
         index_version_ids=retrieval.index_version_ids,
         strategy=retrieval.strategy,
         results=[
-            result.model_copy(update={"excerpt": _section_label(result.section_path)})
+            result.model_copy(update={"excerpt": _display_excerpt(result.excerpt)})
             for result in response_results
         ],
     )
@@ -438,6 +495,10 @@ async def generate_evidence(
             int((perf_counter() - started_at) * 1000),
         )
         raise
+
+    response = response.model_copy(
+        update={"evidence": _generation_response_evidence(response, answer_results)}
+    )
 
     await _record_answer_audit(
         engine,

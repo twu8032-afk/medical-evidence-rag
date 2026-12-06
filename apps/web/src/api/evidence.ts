@@ -9,10 +9,8 @@ export interface SearchFilters {
   effectiveDate: 'all' | string
 }
 
-export interface Citation {
+export interface CitationPresentation {
   id: string
-  score: number
-  matchedTerms: string[]
   documentTitle: string
   organization: string
   documentType: string
@@ -23,6 +21,11 @@ export interface Citation {
   pageEnd: number | null
   excerpt: string
   sourceUrl: string
+}
+
+export interface Citation extends CitationPresentation {
+  score: number
+  matchedTerms: string[]
 }
 
 export interface CitationDetail {

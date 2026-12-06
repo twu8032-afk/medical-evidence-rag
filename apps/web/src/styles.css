@@ -352,11 +352,19 @@ h2 {
 
 .claim-citation {
   color: #05665e;
+  cursor: pointer;
   display: inline-block;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
   font-weight: 700;
   margin: 5px 0 0 8px;
+  text-decoration: underline;
+}
+
+.claim-citation:hover,
+.claim-citation:focus-visible {
+  color: #034c46;
+  text-decoration-thickness: 2px;
 }
 
 .evidence-list {
@@ -421,6 +429,30 @@ h2 {
   font-size: 13px;
   font-weight: 700;
   margin: 3px 0 0;
+}
+
+.excerpt-panel {
+  border-top: 1px solid #e1e7e8;
+  padding-top: 16px;
+}
+
+.evidence-excerpt {
+  color: #34434d;
+  display: -webkit-box;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.evidence-excerpt.expanded {
+  display: block;
+}
+
+.excerpt-toggle {
+  margin-top: 10px;
 }
 
 blockquote {

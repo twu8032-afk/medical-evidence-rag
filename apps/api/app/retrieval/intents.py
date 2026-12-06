@@ -32,17 +32,18 @@ SECTION_INTENTS = (
             "用法",
             "用量",
             "剂量",
+            "给药方式",
         ),
         section_aliases=("dosage and administration", "用法用量"),
     ),
     SectionIntent(
         name="contraindications",
-        query_aliases=("contraindications", "禁忌症", "禁忌"),
+        query_aliases=("contraindications", "禁忌症", "禁忌", "禁用"),
         section_aliases=("contraindications", "禁忌症", "禁忌"),
     ),
     SectionIntent(
         name="adverse_reactions",
-        query_aliases=("adverse reactions", "不良反应"),
+        query_aliases=("adverse reactions", "不良反应", "副作用"),
         section_aliases=("adverse reactions", "不良反应"),
     ),
     SectionIntent(
@@ -59,8 +60,17 @@ SECTION_INTENTS = (
             "注意事项",
             "需要注意什么",
             "注意什么",
+            "需要注意",
+            "注意",
+            "警告",
         ),
-        section_aliases=("warnings and precautions", "警告与注意事项", "注意事项"),
+        section_aliases=(
+            "warnings and precautions",
+            "warnings and cautions",
+            "precautions",
+            "警告与注意事项",
+            "注意事项",
+        ),
     ),
     SectionIntent(
         name="indications_and_usage",
@@ -72,6 +82,8 @@ SECTION_INTENTS = (
             "适应证",
             "适用症",
             "用途",
+            "治什么",
+            "用于什么",
         ),
         section_aliases=("indications and usage", "适应症与用途", "适应症", "适应证"),
     ),
@@ -87,12 +99,12 @@ SECTION_INTENTS = (
     ),
     SectionIntent(
         name="pediatric_use",
-        query_aliases=("pediatric use", "pediatric", "儿童用药", "儿科用药", "儿童", "儿科"),
+        query_aliases=("pediatric use", "pediatric", "儿童用药", "儿科用药", "儿童", "儿科", "小孩"),
         section_aliases=("pediatric use", "pediatric", "儿童用药", "儿科用药"),
     ),
     SectionIntent(
         name="geriatric_use",
-        query_aliases=("geriatric use", "geriatric", "老年人用药", "老年用药", "老年人"),
+        query_aliases=("geriatric use", "geriatric", "老年人用药", "老年用药", "老年人", "老人", "老年"),
         section_aliases=("geriatric use", "geriatric", "老年人用药", "老年用药"),
     ),
     SectionIntent(
@@ -143,11 +155,18 @@ def normalize_intent_text(value: str) -> str:
 def detect_section_intents(query: str) -> tuple[SectionIntent, ...]:
     """Return every known label-section intent explicitly named by the query."""
     normalized_query = normalize_intent_text(query)
-    return tuple(
+    intents = tuple(
         intent
         for intent in SECTION_INTENTS
         if any(normalize_intent_text(alias) in normalized_query for alias in intent.query_aliases)
     )
+    explicit_boxed_warning = any(
+        normalize_intent_text(alias) in normalized_query
+        for alias in ("boxed warning", "black box warning", "黑框警告")
+    )
+    if not explicit_boxed_warning:
+        return intents
+    return tuple(intent for intent in intents if intent.name != "warnings_and_precautions")
 
 
 def intent_matches_section(intent: SectionIntent, section_path: tuple[str, ...] | list[str]) -> bool:

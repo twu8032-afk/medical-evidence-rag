@@ -54,6 +54,8 @@ def test_answers_returns_evidence_bound_claims_and_one_audit(database_engine, te
     assert payload["claims"]
     result_ids = {result["citation_id"] for result in payload["results"]}
     assert {citation_id for claim in payload["claims"] for citation_id in claim["citation_ids"]}.issubset(result_ids)
+    assert "对本品活性成分" in payload["results"][0]["excerpt"]
+    assert "<" not in payload["results"][0]["excerpt"]
 
     audits = asyncio.run(load_audits(test_database_url, "answer-with-evidence"))
     assert len(audits) == 1

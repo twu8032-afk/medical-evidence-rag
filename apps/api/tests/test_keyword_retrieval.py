@@ -1,7 +1,10 @@
 from datetime import date
+import json
+from pathlib import Path
 
 import pytest
 
+from app.ingestion.openfda import chunk_openfda_label, parse_cleaned_openfda_record
 from app.ingestion.markdown import EvidenceChunk
 from app.retrieval.intents import detect_section_intents
 from app.retrieval.keyword import KeywordRetriever
@@ -23,6 +26,30 @@ def make_chunk(
         page_number=4,
         section_path=section_path,
     )
+
+
+def controlled_arthrotec_chunks() -> list[EvidenceChunk]:
+    path = Path(__file__).resolve().parents[3] / "data/openfda-cleaned/drug-label-0001-of-0014.ndjson"
+    record = next(
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if json.loads(line)["source_record_number"] == 1
+    )
+    label = parse_cleaned_openfda_record(record)
+    return [
+        EvidenceChunk(
+            chunk_id=f"arthrotec-{index}",
+            text=chunk.text,
+            document_id=label.label_id,
+            document_title=label.title,
+            document_version=f"{label.version}-{label.effective_date:%Y%m%d}",
+            effective_date=label.effective_date,
+            source_url=label.source_url,
+            page_number=0,
+            section_path=chunk.section_path,
+        )
+        for index, chunk in enumerate(chunk_openfda_label(label), start=1)
+    ]
 
 
 def test_keyword_retrieval_prioritizes_direct_breastfeeding_evidence():
@@ -134,6 +161,172 @@ def test_openfda_chinese_section_alias_matches_same_drug_section():
 
 
 @pytest.mark.parametrize(
+    ("query", "section_path", "expected_term"),
+    (
+        ("ARTHROTEC 使用时需要注意什么", ("Warnings and cautions",), "warnings and cautions"),
+        ("ARTHROTEC 有什么副作用", ("Adverse reactions",), "adverse reactions"),
+        ("ARTHROTEC 禁忌症", ("Contraindications",), "contraindications"),
+        ("ARTHROTEC 治什么", ("Indications and usage",), "indications and usage"),
+        ("ARTHROTEC 给药方式", ("Dosage and administration",), "dosage and administration"),
+        ("ARTHROTEC 怀孕", ("Pregnancy",), "pregnancy"),
+        ("ARTHROTEC 小孩", ("Pediatric use",), "pediatric use"),
+        ("ARTHROTEC 老人", ("Geriatric use",), "geriatric use"),
+    ),
+)
+def test_openfda_chinese_intents_match_english_label_sections(
+    query: str,
+    section_path: tuple[str, ...],
+    expected_term: str,
+):
+    chunks = [
+        EvidenceChunk(
+            "arthrotec-target",
+            "English OpenFDA label text.",
+            "arthrotec",
+            "ARTHROTEC",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test",
+            0,
+            section_path,
+        ),
+        EvidenceChunk(
+            "other-section",
+            "Unrelated label text.",
+            "arthrotec",
+            "ARTHROTEC",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test",
+            0,
+            ("Description",),
+        ),
+    ]
+
+    results = KeywordRetriever().search(query, chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["arthrotec-target"]
+    assert expected_term in results[0].matched_terms
+
+
+def test_openfda_chinese_intent_uses_a_selected_label_without_requiring_its_name_in_the_query():
+    chunks = [
+        EvidenceChunk(
+            "arthrotec-precautions",
+            "English OpenFDA label text.",
+            "arthrotec",
+            "ARTHROTEC",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test",
+            0,
+            ("Warnings and cautions",),
+        )
+    ]
+
+    results = KeywordRetriever().search("使用时需要注意什么", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["arthrotec-precautions"]
+
+
+def test_openfda_named_chinese_intent_scopes_to_the_named_label_without_a_selected_filter():
+    chunks = [
+        EvidenceChunk(
+            "arthrotec-precautions",
+            "English OpenFDA label text.",
+            "arthrotec",
+            "ARTHROTEC",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test/arthrotec",
+            0,
+            ("Warnings and cautions",),
+        ),
+        EvidenceChunk(
+            "bupropion-precautions",
+            "English OpenFDA label text.",
+            "bupropion",
+            "BUPROPION",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test/bupropion",
+            0,
+            ("Warnings and precautions",),
+        ),
+    ]
+
+    results = KeywordRetriever().search("ARTHROTEC 使用时需要注意什么", chunks)
+
+    assert [result.chunk.chunk_id for result in results] == ["arthrotec-precautions"]
+
+
+def test_openfda_chinese_intent_does_not_substitute_a_selected_label_for_an_unknown_medicine():
+    chunks = [
+        EvidenceChunk(
+            "arthrotec-precautions",
+            "English OpenFDA label text.",
+            "arthrotec",
+            "ARTHROTEC",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test",
+            0,
+            ("Warnings and cautions",),
+        )
+    ]
+
+    assert KeywordRetriever().search("阿司匹林注意事项", chunks) == []
+
+
+def test_openfda_drug_name_is_not_a_fallback_for_an_unsupported_price_question():
+    chunks = [
+        EvidenceChunk(
+            "arthrotec-precautions",
+            "ARTHROTEC English OpenFDA label text.",
+            "arthrotec",
+            "ARTHROTEC",
+            "v1",
+            date(2025, 8, 14),
+            "https://example.test",
+            0,
+            ("Warnings and cautions",),
+        )
+    ]
+
+    assert KeywordRetriever().search("ARTHROTEC 2026年零售价格是多少", chunks) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_section"),
+    (
+        ("ARTHROTEC 使用时需要注意什么", "Warnings and cautions"),
+        ("ARTHROTEC 有什么副作用", "Adverse reactions"),
+        ("ARTHROTEC 禁忌症", "Contraindications"),
+    ),
+)
+def test_controlled_arthrotec_chinese_intents_match_real_openfda_sections(
+    query: str,
+    expected_section: str,
+):
+    all_chunks = controlled_arthrotec_chunks()
+
+    unfiltered_results = KeywordRetriever().search(query, all_chunks)
+    selected_record_results = KeywordRetriever().search(
+        query.removeprefix("ARTHROTEC "),
+        all_chunks,
+    )
+
+    assert unfiltered_results
+    assert selected_record_results
+    assert {result.chunk.section_path[0].casefold() for result in unfiltered_results} == {
+        expected_section.casefold()
+    }
+    assert {result.chunk.section_path[0].casefold() for result in selected_record_results} == {
+        expected_section.casefold()
+    }
+
+
+@pytest.mark.parametrize(
     "query",
     (
         "PACLITAXEL 用法",
@@ -187,8 +380,14 @@ def test_section_intent_normalization_detects_multiple_requested_label_sections(
     ("query", "intent_name"),
     (
         ("ARTHROTEC 需要注意什么", "warnings_and_precautions"),
+        ("ARTHROTEC 有什么副作用", "adverse_reactions"),
+        ("ARTHROTEC 禁用", "contraindications"),
+        ("ARTHROTEC 治什么", "indications_and_usage"),
+        ("ARTHROTEC 给药方式", "dosage_and_administration"),
         ("ARTHROTEC 适应症", "indications_and_usage"),
         ("ARTHROTEC 孕期", "pregnancy"),
+        ("ARTHROTEC 小孩", "pediatric_use"),
+        ("ARTHROTEC 老人", "geriatric_use"),
         ("ARTHROTEC 哺乳期", "nursing"),
         ("ARTHROTEC 儿童用药", "pediatric_use"),
         ("ARTHROTEC 老年人用药", "geriatric_use"),

@@ -46,6 +46,19 @@ const generationPayload = {
     citation_ids: ['CIT-OPENFDA-ARTHROTEC-C001'],
   }],
   limitations: ['仅依据本次检索到的受控资料生成。'],
+  evidence: [{
+    citation_id: 'CIT-OPENFDA-ARTHROTEC-C001',
+    document_title: 'ARTHROTEC',
+    organization: 'U.S. Food and Drug Administration (OpenFDA)',
+    document_type: 'drug_label',
+    version: '38-20250814',
+    effective_date: '2025-08-14',
+    section_path: ['Boxed warning'],
+    page_start: null,
+    page_end: null,
+    excerpt: 'ARTHROTEC 的生成路径原文摘录。',
+    source_url: 'https://api.fda.gov/drug/label.json?search=id:%22arthrotec%22',
+  }],
 }
 
 function mockFetch(searchResponse = searchPayload, generationResponse: unknown = generationPayload) {
@@ -85,7 +98,10 @@ async function generateFor(wrapper: ReturnType<typeof mount>, query: string) {
 describe('App', () => {
   beforeEach(() => mockFetch())
 
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   it('reads and displays the backend health status', async () => {
     const wrapper = mount(App)
@@ -95,7 +111,7 @@ describe('App', () => {
     expect(wrapper.text()).toContain('服务已连接')
   })
 
-  it('renders database search evidence without exposing an English source excerpt', async () => {
+  it('renders a collapsed plain-text source excerpt that can be expanded', async () => {
     const wrapper = mount(App)
     await searchFor(wrapper, 'ARTHROTEC boxed warning')
 
@@ -106,8 +122,15 @@ describe('App', () => {
     expect(fetch).not.toHaveBeenCalledWith('http://localhost:8000/api/answers/generate', expect.anything())
     expect(wrapper.text()).toContain('标签黑框警告指出')
     expect(wrapper.text()).toContain('核对结论')
+    expect(wrapper.text()).toContain('原文摘录')
+    expect(wrapper.text()).toContain('ARTHROTEC 的 boxed warning 原文。')
+    expect(wrapper.get('.evidence-excerpt').classes()).not.toContain('expanded')
+    expect(wrapper.get('.excerpt-toggle').text()).toBe('展开原文')
 
-    expect(wrapper.text()).not.toContain('ARTHROTEC 的 boxed warning 原文。')
+    await wrapper.get('.excerpt-toggle').trigger('click')
+
+    expect(wrapper.get('.evidence-excerpt').classes()).toContain('expanded')
+    expect(wrapper.get('.excerpt-toggle').text()).toBe('收起原文')
     expect(wrapper.text()).toContain('打开官方来源')
   })
 
@@ -240,7 +263,64 @@ describe('App', () => {
     expect(wrapper.text()).toContain('ARTHROTEC 标签包含妊娠期禁用及严重风险提示。')
     expect(wrapper.text()).toContain('CIT-OPENFDA-ARTHROTEC-C001')
     expect(wrapper.text()).toContain('仅依据本次检索到的受控资料生成。')
-    expect(wrapper.find('.evidence-list').exists()).toBe(false)
+    expect(wrapper.get('.generation-evidence-list').text()).toContain('已验证引用依据')
+    expect(wrapper.get('.generation-evidence-list').text()).toContain('ARTHROTEC 的生成路径原文摘录。')
+    expect(wrapper.get('.generation-evidence-list .evidence-excerpt').classes()).not.toContain('expanded')
+    expect(wrapper.get('.generation-evidence-list .excerpt-toggle').text()).toBe('展开原文')
+  })
+
+  it('links each generation citation to its matching evidence card and clears the highlight', async () => {
+    vi.useFakeTimers()
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    mockFetch(searchPayload, {
+      status: 'answered',
+      claims: [
+        { text: 'Second evidence.', citation_ids: ['CIT-SECOND'] },
+        { text: 'First evidence.', citation_ids: ['CIT-FIRST'] },
+      ],
+      limitations: [],
+      evidence: [
+        {
+          ...generationPayload.evidence[0],
+          citation_id: 'CIT-SECOND',
+          document_title: 'Second label',
+          excerpt: 'Second selected excerpt.',
+        },
+        {
+          ...generationPayload.evidence[0],
+          citation_id: 'CIT-FIRST',
+          document_title: 'First label',
+          excerpt: 'First selected excerpt.',
+        },
+      ],
+    })
+    const wrapper = mount(App, { attachTo: document.body })
+
+    await generateFor(wrapper, 'ARTHROTEC boxed warning')
+
+    const citationLinks = wrapper.findAll('[aria-label="AI 受控生成结论"] .claim-citation')
+    expect(citationLinks).toHaveLength(2)
+    expect(citationLinks[0].attributes('href')).toBe('#generation-evidence-CIT-SECOND')
+    expect(wrapper.get('#generation-evidence-CIT-SECOND').text()).toContain('Second selected excerpt.')
+    expect(wrapper.get('#generation-evidence-CIT-FIRST').text()).toContain('First selected excerpt.')
+
+    await citationLinks[0].trigger('click')
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    expect(wrapper.get('#generation-evidence-CIT-SECOND').classes()).toContain('highlighted')
+    expect(wrapper.get('#generation-evidence-CIT-FIRST').classes()).not.toContain('highlighted')
+
+    await wrapper.get('#generation-evidence-CIT-SECOND .excerpt-toggle').trigger('click')
+    expect(wrapper.get('#generation-evidence-CIT-SECOND .evidence-excerpt').classes()).toContain('expanded')
+
+    vi.advanceTimersByTime(1600)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('#generation-evidence-CIT-SECOND').classes()).not.toContain('highlighted')
+    wrapper.unmount()
   })
 
   it('does not request while generation inputs and filters change or replace the submitted query', async () => {
@@ -287,7 +367,7 @@ describe('App', () => {
 
   it('renders generation insufficient evidence without presenting it as an answer', async () => {
     mockFetch(searchPayload, {
-      status: 'insufficient_evidence', claims: [], limitations: ['本次已授权证据不足。'],
+      status: 'insufficient_evidence', claims: [], limitations: ['本次已授权证据不足。'], evidence: [],
     })
     const wrapper = mount(App)
 
@@ -297,6 +377,7 @@ describe('App', () => {
     expect(wrapper.text()).toContain('证据不足')
     expect(wrapper.text()).toContain('本次已授权证据不足。')
     expect(wrapper.find('[aria-label="AI 受控生成结论"]').exists()).toBe(false)
+    expect(wrapper.find('.generation-evidence-list').exists()).toBe(false)
   })
 
   it('maps generation_unavailable from a 503 detail code', async () => {

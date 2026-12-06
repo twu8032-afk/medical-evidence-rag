@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.db.models import DocumentType
 from app.retrieval.intents import detect_section_intents
 
 
@@ -83,6 +84,38 @@ class GeneratedClaim(BaseModel):
         return value
 
 
+class GenerationCitationEvidence(BaseModel):
+    """Presentation-only evidence selected by validated generation citations."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    citation_id: str = Field(min_length=1)
+    document_title: str = Field(min_length=1)
+    organization: str = Field(min_length=1)
+    document_type: DocumentType
+    version: str = Field(min_length=1)
+    effective_date: date
+    section_path: list[str] = Field(min_length=1)
+    page_start: int | None
+    page_end: int | None
+    excerpt: str = Field(min_length=1)
+    source_url: str = Field(min_length=1)
+
+    @field_validator("citation_id", "document_title", "organization", "version", "excerpt", "source_url")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+    @field_validator("section_path")
+    @classmethod
+    def reject_blank_section_parts(cls, value: list[str]) -> list[str]:
+        if any(not part.strip() for part in value):
+            raise ValueError("section_path must not contain blank values")
+        return value
+
+
 class GenerationResponse(BaseModel):
     """JSON-mode response contract; citation allowlist checks happen in a later validator."""
 
@@ -91,6 +124,7 @@ class GenerationResponse(BaseModel):
     status: Literal["answered", "insufficient_evidence"]
     claims: list[GeneratedClaim] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    evidence: list[GenerationCitationEvidence] = Field(default_factory=list)
 
     @field_validator("limitations")
     @classmethod
@@ -103,6 +137,9 @@ class GenerationResponse(BaseModel):
     def validate_status_claims(self) -> "GenerationResponse":
         if self.status == "answered" and not self.claims:
             raise ValueError("answered generation responses must include at least one claim")
-        if self.status == "insufficient_evidence" and self.claims:
-            raise ValueError("insufficient_evidence generation responses must not include claims")
+        if self.status == "insufficient_evidence":
+            if self.claims:
+                raise ValueError("insufficient_evidence generation responses must not include claims")
+            if self.evidence:
+                raise ValueError("insufficient_evidence generation responses must not include evidence")
         return self
